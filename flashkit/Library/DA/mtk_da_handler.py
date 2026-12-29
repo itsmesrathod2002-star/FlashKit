@@ -1262,368 +1262,409 @@ class DaHandler(metaclass=LogBase):
             sys.exit(1)
         if mtk.daloader.config.generatekeys and mtk.daloader.is_patched():
             mtk.daloader.keys()
-        if cmd == "gpt":
-            directory = args.directory
-            self.da_gpt(directory=directory)
-        elif cmd == "printgpt":
-            data, guid_gpt = mtk.daloader.get_gpt()
-            if not guid_gpt:
-                self.error('Error reading gpt, please read whole flash using "mtk rf flash.bin".')
-            else:
-                guid_gpt.print()
-        elif cmd == "r":
-            partitionname = args.partitionname
-            parttype = args.parttype
-            filename = args.filename
-            offset = args.offset
-            if offset is not None and isinstance(args.offset, str):
-                offset = int(args.offset, 16)
-            length = args.length
-            if length is not None and isinstance(args.length, str):
-                length = int(args.length, 16)
-            self.mtk.config.hwparam_path = os.path.dirname(filename)
-            return self.da_read(partitionname=partitionname, parttype=parttype, filename=filename, offset=offset,
-                                length=length)
-        elif cmd == "rl":
-            directory = args.directory
-            self.mtk.config.hwparam_path = directory
-            parttype = args.parttype
-            if args.skip:
-                skip = args.skip.split(",")
-            else:
-                skip = []
-            self.da_rl(directory=directory, parttype=parttype, skip=skip)
-        elif cmd == "rf":
-            offset = args.offset
-            length = args.length
-            filename = args.filename
-            if offset is not None and isinstance(args.offset, str):
-                offset = int(args.offset, 16)
-            if length is not None and isinstance(args.length, str):
-                length = int(args.length, 16)
-            self.mtk.config.hwparam_path = os.path.dirname(filename)
-            parttype = args.parttype
-            return self.da_rf(filename=filename, parttype=parttype, offset=offset, length=length)
-        elif cmd == "rs":
-            start = getint(args.startsector)
-            sectors = getint(args.sectors)
-            filename = args.filename
-            self.mtk.config.hwparam_path = os.path.dirname(filename)
-            parttype = args.parttype
-            if self.da_rs(start=start, sectors=sectors, filename=filename, parttype=parttype):
-                print(f"Dumped sector {str(start)} with sector count {str(sectors)} as {filename}.")
-            else:
-                print(f"Failed to dump sector {str(start)} with sector count {str(sectors)} as {filename}.")
-        elif cmd == "ro":
-            start = getint(args.offset)
-            length = getint(args.length)
-            filename = args.filename
-            self.mtk.config.hwparam_path = os.path.dirname(filename)
-            parttype = args.parttype
-            if self.da_ro(start=start, length=length, filename=filename, parttype=parttype):
-                print(f"Dumped offset {hex(start)} with length {hex(length)} as {filename}.")
-            else:
-                print(f"Failed to dump offset {hex(start)} with length {hex(length)} as {filename}.")
-        elif cmd == "fs":
-            try:
-                from mfusepy import FUSE
-                from flashkit.Library.Filesystem.mtkdafs import MtkDaFS
-            except ImportError:
-                FUSE = None
-            if FUSE is not None:
-                print(f'Mounting FUSE fs at: {args.mountpoint}...')
-                fs = FUSE(MtkDaFS(self, rw=args.rw), mountpoint=args.mountpoint, foreground=True, allow_other=True,
-                          nothreads=True)
-                _ = fs
-            else:
-                self.error("FUSE support is unavailable (mfusepy is not installed).")
-        elif cmd == "footer":
-            filename = args.filename
-            self.da_footer(filename=filename)
-        elif cmd == "w":
-            partitionname = args.partitionname
-            filename = args.filename
-            parttype = args.parttype
-            filenames = filename.split(",")
-            partitions = partitionname.split(",")
-            return self.da_write(parttype=parttype, filenames=filenames, partitions=partitions)
-        elif cmd == "wl":
-            directory = args.directory
-            parttype = args.parttype
-            self.da_wl(directory=directory, parttype=parttype)
-        elif cmd == "wo":
-            start = getint(args.offset)
-            length = getint(args.length)
-            filename = args.filename
-            parttype = args.parttype
-            if filename is None:
-                self.error("No filename given to write to flash")
-                self.close()
-                return
-            if not os.path.exists(filename):
-                self.error(f"Filename {filename} to write doesn't exist")
-                self.close()
-                return
-            self.info(f"Writing offset {hex(start)} with length {hex(length)}")
+        dispatch = {
+            'gpt': self._cmd_gpt,
+            'printgpt': self._cmd_printgpt,
+            'r': self._cmd_r,
+            'rl': self._cmd_rl,
+            'rf': self._cmd_rf,
+            'rs': self._cmd_rs,
+            'ro': self._cmd_ro,
+            'fs': self._cmd_fs,
+            'footer': self._cmd_footer,
+            'w': self._cmd_w,
+            'wl': self._cmd_wl,
+            'wo': self._cmd_wo,
+            'wf': self._cmd_wf,
+            'e': self._cmd_e,
+            'es': self._cmd_es,
+            'ess': self._cmd_ess,
+            'reset': self._cmd_reset,
+            'da': self._handle_da_subcmd,
+        }
+        handler = dispatch.get(cmd)
+        if handler is None:
+            return None
+        return handler(mtk, args)
 
-            if self.da_wo(start=start, length=length, filename=filename, parttype=parttype):
-                print(f"Wrote {filename} to offset {hex(start)} with " +
-                      f"length {hex(length)}.")
-            else:
-                print(f"Failed to write {filename} to offset {hex(start)} with " +
-                      f"length {hex(length)}.")
-                self.close()
-        elif cmd == "wf":
+    def _cmd_gpt(self, mtk, args):
+        directory = args.directory
+        self.da_gpt(directory=directory)
+
+    def _cmd_printgpt(self, mtk, args):
+        data, guid_gpt = mtk.daloader.get_gpt()
+        if not guid_gpt:
+            self.error('Error reading gpt, please read whole flash using "mtk rf flash.bin".')
+        else:
+            guid_gpt.print()
+
+    def _cmd_r(self, mtk, args):
+        partitionname = args.partitionname
+        parttype = args.parttype
+        filename = args.filename
+        offset = args.offset
+        if offset is not None and isinstance(args.offset, str):
+            offset = int(args.offset, 16)
+        length = args.length
+        if length is not None and isinstance(args.length, str):
+            length = int(args.length, 16)
+        self.mtk.config.hwparam_path = os.path.dirname(filename)
+        return self.da_read(partitionname=partitionname, parttype=parttype, filename=filename, offset=offset,
+                            length=length)
+
+    def _cmd_rl(self, mtk, args):
+        directory = args.directory
+        self.mtk.config.hwparam_path = directory
+        parttype = args.parttype
+        if args.skip:
+            skip = args.skip.split(",")
+        else:
+            skip = []
+        self.da_rl(directory=directory, parttype=parttype, skip=skip)
+
+    def _cmd_rf(self, mtk, args):
+        offset = args.offset
+        length = args.length
+        filename = args.filename
+        if offset is not None and isinstance(args.offset, str):
+            offset = int(args.offset, 16)
+        if length is not None and isinstance(args.length, str):
+            length = int(args.length, 16)
+        self.mtk.config.hwparam_path = os.path.dirname(filename)
+        parttype = args.parttype
+        return self.da_rf(filename=filename, parttype=parttype, offset=offset, length=length)
+
+    def _cmd_rs(self, mtk, args):
+        start = getint(args.startsector)
+        sectors = getint(args.sectors)
+        filename = args.filename
+        self.mtk.config.hwparam_path = os.path.dirname(filename)
+        parttype = args.parttype
+        if self.da_rs(start=start, sectors=sectors, filename=filename, parttype=parttype):
+            print(f"Dumped sector {str(start)} with sector count {str(sectors)} as {filename}.")
+        else:
+            print(f"Failed to dump sector {str(start)} with sector count {str(sectors)} as {filename}.")
+
+    def _cmd_ro(self, mtk, args):
+        start = getint(args.offset)
+        length = getint(args.length)
+        filename = args.filename
+        self.mtk.config.hwparam_path = os.path.dirname(filename)
+        parttype = args.parttype
+        if self.da_ro(start=start, length=length, filename=filename, parttype=parttype):
+            print(f"Dumped offset {hex(start)} with length {hex(length)} as {filename}.")
+        else:
+            print(f"Failed to dump offset {hex(start)} with length {hex(length)} as {filename}.")
+
+    def _cmd_fs(self, mtk, args):
+        try:
+            from mfusepy import FUSE
+            from flashkit.Library.Filesystem.mtkdafs import MtkDaFS
+        except ImportError:
+            FUSE = None
+        if FUSE is not None:
+            print(f'Mounting FUSE fs at: {args.mountpoint}...')
+            fs = FUSE(MtkDaFS(self, rw=args.rw), mountpoint=args.mountpoint, foreground=True, allow_other=True,
+                      nothreads=True)
+            _ = fs
+        else:
+            self.error("FUSE support is unavailable (mfusepy is not installed).")
+
+    def _cmd_footer(self, mtk, args):
+        filename = args.filename
+        self.da_footer(filename=filename)
+
+    def _cmd_w(self, mtk, args):
+        partitionname = args.partitionname
+        filename = args.filename
+        parttype = args.parttype
+        filenames = filename.split(",")
+        partitions = partitionname.split(",")
+        return self.da_write(parttype=parttype, filenames=filenames, partitions=partitions)
+
+    def _cmd_wl(self, mtk, args):
+        directory = args.directory
+        parttype = args.parttype
+        self.da_wl(directory=directory, parttype=parttype)
+
+    def _cmd_wo(self, mtk, args):
+        start = getint(args.offset)
+        length = getint(args.length)
+        filename = args.filename
+        parttype = args.parttype
+        if filename is None:
+            self.error("No filename given to write to flash")
+            self.close()
+            return
+        if not os.path.exists(filename):
+            self.error(f"Filename {filename} to write doesn't exist")
+            self.close()
+            return
+        self.info(f"Writing offset {hex(start)} with length {hex(length)}")
+
+        if self.da_wo(start=start, length=length, filename=filename, parttype=parttype):
+            print(f"Wrote {filename} to offset {hex(start)} with " +
+                  f"length {hex(length)}.")
+        else:
+            print(f"Failed to write {filename} to offset {hex(start)} with " +
+                  f"length {hex(length)}.")
+            self.close()
+
+    def _cmd_wf(self, mtk, args):
+        filename = args.filename
+        parttype = args.parttype
+        filenames = filename.split(",")
+        return self.da_wf(filenames=filenames, parttype=parttype)
+
+    def _cmd_e(self, mtk, args):
+        partitionname = args.partitionname
+        parttype = args.parttype
+        partitions = partitionname.split(",")
+        return self.da_erase(partitions=partitions, parttype=parttype)
+
+    def _cmd_es(self, mtk, args):
+        partitionname = args.partitionname
+        parttype = args.parttype
+        if args.sectors is None:
+            self.error("Sector count is missing. Usage: es [partname] [sector count]")
+            self.close()
+            return
+        sectors = getint(args.sectors)
+        partitions = partitionname.split(",")
+        self.da_es(partitions=partitions, parttype=parttype, sectors=sectors)
+
+    def _cmd_ess(self, mtk, args):
+        sector = getint(args.startsector)
+        parttype = args.parttype
+        if args.sectors is None:
+            self.error("Sector count is missing. Usage: ess [sector] [sector count]")
+            self.close()
+            return
+        sectors = getint(args.sectors)
+        self.da_ess(sector=sector, parttype=parttype, sectors=sectors)
+
+    def _cmd_reset(self, mtk, args):
+        if os.path.exists(os.path.join(self.mtk.config.hwparam_path, ".state")):
+            os.remove(os.path.join(self.mtk.config.hwparam_path, ".state"))
+        mtk.daloader.shutdown(bootmode=0)
+        print("Reset command was sent. Disconnect usb cable to power off.")
+
+    def _handle_da_subcmd(self, mtk, args):
+        subcmd = args.subcmd
+        if subcmd is None:
+            print(
+                "Available da cmds are: [peek, poke, generatekeys, seccfg, rpmb, meta, memdump, efuse, dumpbrom, vbmeta]")
+            return
+        if subcmd == "peek":
+            addr = getint(args.address)
+            length = getint(args.length)
             filename = args.filename
-            parttype = args.parttype
-            filenames = filename.split(",")
-            return self.da_wf(filenames=filenames, parttype=parttype)
-        elif cmd == "e":
-            partitionname = args.partitionname
-            parttype = args.parttype
-            partitions = partitionname.split(",")
-            return self.da_erase(partitions=partitions, parttype=parttype)
-        elif cmd == "es":
-            partitionname = args.partitionname
-            parttype = args.parttype
-            if args.sectors is None:
-                self.error("Sector count is missing. Usage: es [partname] [sector count]")
-                self.close()
-                return
-            sectors = getint(args.sectors)
-            partitions = partitionname.split(",")
-            self.da_es(partitions=partitions, parttype=parttype, sectors=sectors)
-        elif cmd == "ess":
-            sector = getint(args.startsector)
-            parttype = args.parttype
-            if args.sectors is None:
-                self.error("Sector count is missing. Usage: ess [sector] [sector count]")
-                self.close()
-                return
-            sectors = getint(args.sectors)
-            self.da_ess(sector=sector, parttype=parttype, sectors=sectors)
-        elif cmd == "reset":
-            if os.path.exists(os.path.join(self.mtk.config.hwparam_path, ".state")):
-                os.remove(os.path.join(self.mtk.config.hwparam_path, ".state"))
-            mtk.daloader.shutdown(bootmode=0)
-            print("Reset command was sent. Disconnect usb cable to power off.")
-        elif cmd == "da":
-            subcmd = args.subcmd
-            if subcmd is None:
-                print(
-                    "Available da cmds are: [peek, poke, generatekeys, seccfg, rpmb, meta, memdump, efuse, dumpbrom, vbmeta]")
-                return
-            if subcmd == "peek":
-                addr = getint(args.address)
-                length = getint(args.length)
-                filename = args.filename
-                self.da_peek(addr=addr, length=length, filename=filename)
-            elif subcmd == "memdump":
-                directory = args.directory
-                if not os.path.exists(directory):
-                    os.mkdir(directory)
-                dramaddr = 0x40000000
-                dramsize = 0x100000000 - 0x40000000  # 0xE0000000
-                bromaddr = 0
-                bromsize = 0x300000
-                sramaddr = 0x300000
-                sramsize = 0x11200000
-                efuseaddr = 0x11C10000
-                efusesize = 0x10000
-                if self.mtk.config.dram is not None:
-                    dramaddr = self.mtk.config.dram.base_address
-                    dramsize = self.mtk.config.dram.size
-                if self.mtk.config.sram is not None:
-                    sramaddr = self.mtk.config.sram.base_address
-                    sramsize = self.mtk.config.sram.size
-                self.info("Dumping brom...")
-                self.da_peek(addr=bromaddr, length=bromsize,
-                             filename=os.path.join(directory, "dump_brom.bin"), registers=True)
-                self.info(f"Dumping dram at {hex(dramaddr)}, size {hex(dramsize - dramaddr)}...")
-                self.da_peek(addr=dramaddr, length=0x100000000 - dramaddr,
-                             filename=os.path.join(directory, f"dump_dram_{hex(dramaddr)}.bin"), registers=False)
-                self.info(f"Dumping efuse at {hex(efuseaddr)}, size at {hex(efusesize)}...")
-                self.da_peek(addr=efuseaddr, length=efusesize,
-                             filename=os.path.join(directory, "dump_efuse.bin"), registers=True)
-                self.info(f"Dumping sram at {hex(sramaddr)}, size {hex(sramsize)}...")
-                self.da_peek(addr=sramaddr, length=sramsize,
-                             filename=os.path.join(directory, "dump_sram.bin"), registers=False)
-            elif subcmd == "memdram":
-                directory = args.directory
-                if not os.path.exists(directory):
-                    os.mkdir(directory)
-                dramaddr = 0x40000000
-                dramsize = 0x100000000 - 0x40000000  # 0xE0000000
-                if self.mtk.config.dram is not None:
-                    dramaddr = self.mtk.config.dram.base_address
-                    dramsize = self.mtk.config.dram.size
-                self.info(f"Dumping dram at {hex(dramaddr)}, size {hex(dramsize - dramaddr)}...")
-                self.da_peek(addr=dramaddr, length=0x100000000 - dramaddr,
-                             filename=os.path.join(directory, f"dump_dram_{hex(dramaddr)}.bin"), registers=False)
-            elif subcmd == "poke":
-                addr = getint(args.address)
-                filename = getattr(args, "filename", None)
-                data = args.data
-                self.da_poke(addr=addr, data=data, filename=filename)
-            elif subcmd == "generatekeys":
-                self.mtk.config.hwparam_path = "."
-                mtk.daloader.keys()
-            elif subcmd == "keyserver":
-                mtk.daloader.keyserver()
-            elif subcmd == "dumpbrom":
-                filename = f"brom_{hex(mtk.daloader.config.hwcode)[2:]}.bin"
-                mtk.daloader.dump_brom(filename=filename)
-            elif subcmd == "efuse":
-                self.da_efuse()
-            elif subcmd == "seccfg":
-                v = mtk.daloader.seccfg(args.flag, critical=args.critical)
-                if v[0]:
-                    self.info(v[1])
+            self.da_peek(addr=addr, length=length, filename=filename)
+        elif subcmd == "memdump":
+            directory = args.directory
+            if not os.path.exists(directory):
+                os.mkdir(directory)
+            dramaddr = 0x40000000
+            dramsize = 0x100000000 - 0x40000000  # 0xE0000000
+            bromaddr = 0
+            bromsize = 0x300000
+            sramaddr = 0x300000
+            sramsize = 0x11200000
+            efuseaddr = 0x11C10000
+            efusesize = 0x10000
+            if self.mtk.config.dram is not None:
+                dramaddr = self.mtk.config.dram.base_address
+                dramsize = self.mtk.config.dram.size
+            if self.mtk.config.sram is not None:
+                sramaddr = self.mtk.config.sram.base_address
+                sramsize = self.mtk.config.sram.size
+            self.info("Dumping brom...")
+            self.da_peek(addr=bromaddr, length=bromsize,
+                         filename=os.path.join(directory, "dump_brom.bin"), registers=True)
+            self.info(f"Dumping dram at {hex(dramaddr)}, size {hex(dramsize - dramaddr)}...")
+            self.da_peek(addr=dramaddr, length=0x100000000 - dramaddr,
+                         filename=os.path.join(directory, f"dump_dram_{hex(dramaddr)}.bin"), registers=False)
+            self.info(f"Dumping efuse at {hex(efuseaddr)}, size at {hex(efusesize)}...")
+            self.da_peek(addr=efuseaddr, length=efusesize,
+                         filename=os.path.join(directory, "dump_efuse.bin"), registers=True)
+            self.info(f"Dumping sram at {hex(sramaddr)}, size {hex(sramsize)}...")
+            self.da_peek(addr=sramaddr, length=sramsize,
+                         filename=os.path.join(directory, "dump_sram.bin"), registers=False)
+        elif subcmd == "memdram":
+            directory = args.directory
+            if not os.path.exists(directory):
+                os.mkdir(directory)
+            dramaddr = 0x40000000
+            dramsize = 0x100000000 - 0x40000000  # 0xE0000000
+            if self.mtk.config.dram is not None:
+                dramaddr = self.mtk.config.dram.base_address
+                dramsize = self.mtk.config.dram.size
+            self.info(f"Dumping dram at {hex(dramaddr)}, size {hex(dramsize - dramaddr)}...")
+            self.da_peek(addr=dramaddr, length=0x100000000 - dramaddr,
+                         filename=os.path.join(directory, f"dump_dram_{hex(dramaddr)}.bin"), registers=False)
+        elif subcmd == "poke":
+            addr = getint(args.address)
+            filename = getattr(args, "filename", None)
+            data = args.data
+            self.da_poke(addr=addr, data=data, filename=filename)
+        elif subcmd == "generatekeys":
+            self.mtk.config.hwparam_path = "."
+            mtk.daloader.keys()
+        elif subcmd == "keyserver":
+            mtk.daloader.keyserver()
+        elif subcmd == "dumpbrom":
+            filename = f"brom_{hex(mtk.daloader.config.hwcode)[2:]}.bin"
+            mtk.daloader.dump_brom(filename=filename)
+        elif subcmd == "efuse":
+            self.da_efuse()
+        elif subcmd == "seccfg":
+            v = mtk.daloader.seccfg(args.flag, critical=args.critical)
+            if v[0]:
+                self.info(v[1])
+            else:
+                self.error(v[1])
+        elif subcmd == "nvitem":
+            if args.encrypt:
+                encrypt = True
+            else:
+                encrypt = False
+            if isinstance(args.seed, bytes):
+                seed = args.seed
+            elif isinstance(args.seed, str):
+                seed = bytes.fromhex(args.seed)
+            result = mtk.daloader.nvitem(filename=args.filename,
+                                         encrypt=encrypt,
+                                         otp=mtk.config.get_otp(),
+                                         seed=seed,
+                                         aeskey=bytes.fromhex(args.aeskey))
+        elif subcmd == "patchmodem":
+            slot = self.get_current_slot()
+            md1img = self.da_read_partition(partitionname="md1img" + slot)
+            if md1img != b"":
+                new_md1img = patch_md1img(md1img)
+                if self.da_write_partition(partitionname="md1img" + slot, data=new_md1img):
+                    print("Modem patch was successful.")
                 else:
-                    self.error(v[1])
-            elif subcmd == "nvitem":
-                if args.encrypt:
-                    encrypt = True
-                else:
-                    encrypt = False
-                if isinstance(args.seed, bytes):
-                    seed = args.seed
-                elif isinstance(args.seed, str):
-                    seed = bytes.fromhex(args.seed)
-                result = mtk.daloader.nvitem(filename=args.filename,
-                                             encrypt=encrypt,
-                                             otp=mtk.config.get_otp(),
-                                             seed=seed,
-                                             aeskey=bytes.fromhex(args.aeskey))
-            elif subcmd == "patchmodem":
-                slot = self.get_current_slot()
-                md1img = self.da_read_partition(partitionname="md1img" + slot)
-                if md1img != b"":
-                    new_md1img = patch_md1img(md1img)
-                    if self.da_write_partition(partitionname="md1img" + slot, data=new_md1img):
-                        print("Modem patch was successful.")
-                    else:
-                        print("Failed to patch modem.")
-                    sys.stdout.flush()
-            elif subcmd == "imei":
-                if args.write:
-                    write = True
-                else:
-                    write = False
-                print()
-                if not write:
-                    nvdata = self.da_read_partition(partitionname="nvdata")
-                    if nvdata != b"":
-                        pos = find_binary(nvdata, b"\x4C\x44\x49\x00\x10\xEF\x0A\x00\x0A")
+                    print("Failed to patch modem.")
+                sys.stdout.flush()
+        elif subcmd == "imei":
+            if args.write:
+                write = True
+            else:
+                write = False
+            print()
+            if not write:
+                nvdata = self.da_read_partition(partitionname="nvdata")
+                if nvdata != b"":
+                    pos = find_binary(nvdata, b"\x4C\x44\x49\x00\x10\xEF\x0A\x00\x0A")
+                    if pos != -1:
+                        if isinstance(args.seed, bytes):
+                            seed = args.seed
+                        elif isinstance(args.seed, str):
+                            seed = bytes.fromhex(args.seed)
+                        nvitem_data = nvdata[pos:pos + 0x180]
+                        result = mtk.daloader.nvitem(data=nvitem_data,
+                                                     encrypt=False,
+                                                     otp=mtk.config.get_otp(),
+                                                     seed=seed,
+                                                     aeskey=bytes.fromhex(args.aeskey),
+                                                     display=False)
+                        for i in range(len(result) // 0x20):
+                            data = bytearray(result[i * 0x20:i * 0x20 + 0x20])
+                            if data[:0xA] == b"\xFF" * 0xA:
+                                # IMEI empty
+                                continue
+                            csum = calc_checksum(data, 0xA)
+                            if csum == data[0xA:0xA + 8]:
+                                imei = decode_imei(data[:0xA])
+                                state = "valid" if is_luhn_valid(imei) else "invalid"
+                                print(f"{state} IMEI{i + 1}:\"{imei}\"")
+                                sys.stdout.flush()
+                    cssd_pos = nvdata.find(b"devPubKeyModulus")
+                    if cssd_pos != -1:
+                        cssd_data = nvdata[cssd_pos - 0x40:cssd_pos - 0x40 + 0x1048]
+                        content = decrypt_cssd(data=cssd_data).config
+                        print("\nCSSD Device data:\n-------------")
+                        for field in content:
+                            value = content[field]
+                            print(f"{field}:{value}")
+                        sys.stdout.flush()
+                        # open("config.json","w").write(json.dumps(content))
+            elif write:
+                imei_arg = args.imeis
+                imeis = imei_arg.split(",")
+                for i in range(len(imeis)):
+                    preimei = imeis[i][:14] + "0"
+                    imeis[i] = preimei[:14] + str(make_luhn_checksum(preimei))
+                nvdata = self.da_read_partition(partitionname="nvdata")
+                if nvdata != b"":
+                    pos = 0
+                    while pos != -1:
+                        pos = nvdata.find(b"\x4C\x44\x49\x00\x10\xEF\x0A\x00\x0A", pos + 1)
                         if pos != -1:
-                            if isinstance(args.seed, bytes):
-                                seed = args.seed
-                            elif isinstance(args.seed, str):
-                                seed = bytes.fromhex(args.seed)
-                            nvitem_data = nvdata[pos:pos + 0x180]
-                            result = mtk.daloader.nvitem(data=nvitem_data,
-                                                         encrypt=False,
+                            old_nvitem_data = nvdata[pos:pos + 0x180]
+                            nvitem_data = bytearray()
+                            x = 0
+                            for imei in imeis:
+                                data = encode_imei(imei) + b"\x00\x00"
+                                csum = calc_checksum(data, 0xA)
+                                encoded_imei = data + csum + b"\x00" * 0xE
+                                nvitem_data.extend(encoded_imei)
+                                x += 1
+                            for i in range(10 - x):
+                                data = b"\xFF" * 0xA
+                                csum = calc_checksum(data, 0xA)
+                                encoded_imei = data + csum + b"\x00" * 0xE
+                                nvitem_data.extend(encoded_imei)
+                            # header=bytes.fromhex("4C44490010EF0A000A0000002A4000000020000000000000000000000000C2448D000000000000000000A08D0100000000000000000000000000000000000000")
+                            header = old_nvitem_data[:0x40]
+                            result = mtk.daloader.nvitem(data=header + nvitem_data,
+                                                         encrypt=True,
                                                          otp=mtk.config.get_otp(),
-                                                         seed=seed,
+                                                         seed=bytes.fromhex(args.seed),
                                                          aeskey=bytes.fromhex(args.aeskey),
                                                          display=False)
-                            for i in range(len(result) // 0x20):
-                                data = bytearray(result[i * 0x20:i * 0x20 + 0x20])
-                                if data[:0xA] == b"\xFF" * 0xA:
-                                    # IMEI empty
-                                    continue
-                                csum = calc_checksum(data, 0xA)
-                                if csum == data[0xA:0xA + 8]:
-                                    imei = decode_imei(data[:0xA])
-                                    state = "valid" if is_luhn_valid(imei) else "invalid"
-                                    print(f"{state} IMEI{i + 1}:\"{imei}\"")
-                                    sys.stdout.flush()
-                        cssd_pos = nvdata.find(b"devPubKeyModulus")
+                            nvitem = header + result
+                            nvdata[pos:pos + 0x180] = nvitem
+                            print("Data to write: " + nvitem.hex())
+                    cssd_pos = 0
+                    while cssd_pos != -1:
+                        cssd_pos = nvdata.find(b"devPubKeyModulus", cssd_pos + 1)
                         if cssd_pos != -1:
                             cssd_data = nvdata[cssd_pos - 0x40:cssd_pos - 0x40 + 0x1048]
                             content = decrypt_cssd(data=cssd_data).config
-                            print("\nCSSD Device data:\n-------------")
-                            for field in content:
-                                value = content[field]
-                                print(f"{field}:{value}")
-                            sys.stdout.flush()
-                            # open("config.json","w").write(json.dumps(content))
-                elif write:
-                    imei_arg = args.imeis
-                    imeis = imei_arg.split(",")
-                    for i in range(len(imeis)):
-                        preimei = imeis[i][:14] + "0"
-                        imeis[i] = preimei[:14] + str(make_luhn_checksum(preimei))
-                    nvdata = self.da_read_partition(partitionname="nvdata")
-                    if nvdata != b"":
-                        pos = 0
-                        while pos != -1:
-                            pos = nvdata.find(b"\x4C\x44\x49\x00\x10\xEF\x0A\x00\x0A", pos + 1)
-                            if pos != -1:
-                                old_nvitem_data = nvdata[pos:pos + 0x180]
-                                nvitem_data = bytearray()
-                                x = 0
-                                for imei in imeis:
-                                    data = encode_imei(imei) + b"\x00\x00"
-                                    csum = calc_checksum(data, 0xA)
-                                    encoded_imei = data + csum + b"\x00" * 0xE
-                                    nvitem_data.extend(encoded_imei)
-                                    x += 1
-                                for i in range(10 - x):
-                                    data = b"\xFF" * 0xA
-                                    csum = calc_checksum(data, 0xA)
-                                    encoded_imei = data + csum + b"\x00" * 0xE
-                                    nvitem_data.extend(encoded_imei)
-                                # header=bytes.fromhex("4C44490010EF0A000A0000002A4000000020000000000000000000000000C2448D000000000000000000A08D0100000000000000000000000000000000000000")
-                                header = old_nvitem_data[:0x40]
-                                result = mtk.daloader.nvitem(data=header + nvitem_data,
-                                                             encrypt=True,
-                                                             otp=mtk.config.get_otp(),
-                                                             seed=bytes.fromhex(args.seed),
-                                                             aeskey=bytes.fromhex(args.aeskey),
-                                                             display=False)
-                                nvitem = header + result
-                                nvdata[pos:pos + 0x180] = nvitem
-                                print("Data to write: " + nvitem.hex())
-                        cssd_pos = 0
-                        while cssd_pos != -1:
-                            cssd_pos = nvdata.find(b"devPubKeyModulus", cssd_pos + 1)
-                            if cssd_pos != -1:
-                                cssd_data = nvdata[cssd_pos - 0x40:cssd_pos - 0x40 + 0x1048]
-                                content = decrypt_cssd(data=cssd_data).config
-                                content["imei_1"] = imeis[0]
-                                content["imei_2"] = imeis[1]
-                                if os.path.exists("private_2048.pem") and os.path.exists("private_1024.pem"):
-                                    new_cssd_data = create_cssd(content, product=args.product)
-                                    nvdata[cssd_pos - 0x40:cssd_pos - 0x40 + 0x1048] = new_cssd_data
+                            content["imei_1"] = imeis[0]
+                            content["imei_2"] = imeis[1]
+                            if os.path.exists("private_2048.pem") and os.path.exists("private_1024.pem"):
+                                new_cssd_data = create_cssd(content, product=args.product)
+                                nvdata[cssd_pos - 0x40:cssd_pos - 0x40 + 0x1048] = new_cssd_data
 
-                        if self.da_write_partition(partitionname="nvdata", data=nvdata):
-                            print("IMEIs were written successfully")
-                        else:
-                            print("Failed to write IMEIs.")
-                        sys.stdout.flush()
+                    if self.da_write_partition(partitionname="nvdata", data=nvdata):
+                        print("IMEIs were written successfully")
+                    else:
+                        print("Failed to write IMEIs.")
+                    sys.stdout.flush()
 
-            elif subcmd == "rpmb":
-                rpmb_subcmd = args.rpmb_subcmd
-                if rpmb_subcmd is None:
-                    print('Available da xflash rpmb cmds are: [r w e a]')
-                if rpmb_subcmd == "r":
-                    mtk.daloader.read_rpmb(args.filename, args.sector, args.sectors)
-                elif rpmb_subcmd == "w":
-                    mtk.daloader.write_rpmb(args.filename, args.sector, args.sectors)
-                elif rpmb_subcmd == "e":
-                    mtk.daloader.erase_rpmb(args.sector, args.sectors)
-                elif rpmb_subcmd == "a":
-                    rpmbkey = args.rpmbkey
-                    mtk.daloader.auth_rpmb(rpmbkey)
+        elif subcmd == "rpmb":
+            rpmb_subcmd = args.rpmb_subcmd
+            if rpmb_subcmd is None:
+                print('Available da xflash rpmb cmds are: [r w e a]')
+            if rpmb_subcmd == "r":
+                mtk.daloader.read_rpmb(args.filename, args.sector, args.sectors)
+            elif rpmb_subcmd == "w":
+                mtk.daloader.write_rpmb(args.filename, args.sector, args.sectors)
+            elif rpmb_subcmd == "e":
+                mtk.daloader.erase_rpmb(args.sector, args.sectors)
+            elif rpmb_subcmd == "a":
+                rpmbkey = args.rpmbkey
+                mtk.daloader.auth_rpmb(rpmbkey)
 
-            elif subcmd == "meta":
-                metamode = args.metamode
-                if metamode is None:
-                    print("metamode is needed [usb,uart,off]!")
-                else:
-                    mtk.daloader.setmetamode(metamode)
-            elif subcmd == "vbmeta":
-                vbmode = int(args.vbmode)
-                self.da_vbmeta(vbmode=vbmode)
-
+        elif subcmd == "meta":
+            metamode = args.metamode
+            if metamode is None:
+                print("metamode is needed [usb,uart,off]!")
+            else:
+                mtk.daloader.setmetamode(metamode)
+        elif subcmd == "vbmeta":
+            vbmode = int(args.vbmode)
+            self.da_vbmeta(vbmode=vbmode)

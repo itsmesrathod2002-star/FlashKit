@@ -102,6 +102,69 @@ class EsNonUserTest(unittest.TestCase):
         handler.error.assert_called_once()
 
 
+class DispatchTest(unittest.TestCase):
+    """handle_da_cmds must route each command to the right leaf operation."""
+
+    def _handler(self):
+        handler = object.__new__(DaHandler)
+        handler.config = SimpleNamespace(pagesize=512)
+        handler.mtk = MagicMock()
+        handler.mtk.config.hwparam_path = "."
+        handler.mtk.daloader.config.generatekeys = False
+        handler.error = MagicMock()
+        handler.info = MagicMock()
+        handler.close = MagicMock()
+        return handler
+
+    def test_each_command_routes_to_its_leaf(self):
+        ns = lambda **kw: SimpleNamespace(**kw)  # noqa: E731
+        cases = [
+            ("gpt", ns(directory="d"), "da_gpt"),
+            ("r", ns(partitionname="boot", parttype=None, filename="o.bin", offset=None, length=None), "da_read"),
+            ("rl", ns(directory="d", parttype=None, skip=""), "da_rl"),
+            ("rf", ns(filename="o.bin", parttype=None, offset=None, length=None), "da_rf"),
+            ("ro", ns(offset="0", length="0x10", filename="o.bin", parttype=None), "da_ro"),
+            ("rs", ns(startsector="0", sectors="1", filename="o.bin", parttype=None), "da_rs"),
+            ("footer", ns(filename="f.bin"), "da_footer"),
+            ("w", ns(partitionname="boot", filename="i.bin", parttype=None), "da_write"),
+            ("wl", ns(directory="d", parttype=None), "da_wl"),
+            ("wf", ns(filename="i.bin", parttype=None), "da_wf"),
+            ("e", ns(partitionname="cache", parttype=None), "da_erase"),
+        ]
+        for cmd, args, leaf in cases:
+            with self.subTest(cmd):
+                handler = self._handler()
+                setattr(handler, leaf, MagicMock(return_value=True))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    handler.handle_da_cmds(handler.mtk, cmd, args)
+                getattr(handler, leaf).assert_called_once()
+
+    def test_printgpt_and_reset_use_the_loader(self):
+        handler = self._handler()
+        handler.mtk.daloader.get_gpt.return_value = (b"", MagicMock())
+        with contextlib.redirect_stdout(io.StringIO()):
+            handler.handle_da_cmds(handler.mtk, "printgpt", SimpleNamespace())
+        handler.mtk.daloader.get_gpt.assert_called_once()
+
+        handler = self._handler()
+        with contextlib.redirect_stdout(io.StringIO()):
+            handler.handle_da_cmds(handler.mtk, "reset", SimpleNamespace())
+        handler.mtk.daloader.shutdown.assert_called_once_with(bootmode=0)
+
+    def test_unknown_command_is_a_no_op(self):
+        handler = self._handler()
+        self.assertIsNone(handler.handle_da_cmds(handler.mtk, "does-not-exist", SimpleNamespace()))
+        handler.error.assert_not_called()
+
+    def test_every_table_entry_is_a_real_method(self):
+        # Rebuild the table the way handle_da_cmds does and confirm each target exists.
+        handler = self._handler()
+        for name in ("gpt", "printgpt", "r", "rl", "rf", "rs", "ro", "fs", "footer",
+                     "w", "wl", "wo", "wf", "e", "es", "ess", "reset", "da"):
+            target = "_handle_da_subcmd" if name == "da" else f"_cmd_{name}"
+            self.assertTrue(callable(getattr(handler, target, None)), target)
+
+
 class PokeTest(unittest.TestCase):
     def test_poke_from_the_command_line(self):
         for data, expected in (("0x12345678", b"\x78\x56\x34\x12"), ("00ff", b"\x00\xff")):
