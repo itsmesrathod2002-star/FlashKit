@@ -43,6 +43,11 @@ class QualcommClient:
         self.firehose = None
         self.sector_size = 512
         self.already_running = False
+        # Filled by scan_partitions(): name -> (lun, start_sector, num_sectors),
+        # the list of LUNs that carry a GPT, and the tagged partition entries.
+        self.partitions = {}
+        self.luns = []
+        self._partentries = []
 
     # -- session setup ---------------------------------------------------
     def connect(self):
@@ -104,30 +109,74 @@ class QualcommClient:
             raise QualcommError("no valid GPT on LUN %d" % lun)
         return guid
 
+    def scan_partitions(self, max_lun=8, sector_size=None):
+        """Read the GPT of each LUN and build a name -> (lun, start, sectors) map.
+
+        UFS devices spread partitions across several LUNs; eMMC has just LUN 0.
+        LUNs without a valid GPT (boot/rpmb LUNs, absent LUNs) are skipped. Each
+        partition entry is tagged with its ``lun``. Returns the name map."""
+        self.partitions = {}
+        self.luns = []
+        self._partentries = []
+        for lun in range(max_lun):
+            try:
+                guid = self.read_gpt(lun, sector_size)
+            except Exception as err:
+                self.log.debug("no GPT on LUN %d: %s", lun, err)
+                continue
+            self.luns.append(lun)
+            for part in guid.partentries:
+                part.lun = lun
+                # First LUN carrying a name wins, matching how tools address it.
+                self.partitions.setdefault(part.name, (lun, part.sector, part.sectors))
+                self._partentries.append(part)
+        return self.partitions
+
+    def combined_gpt(self):
+        """A GPT-like object whose ``partentries`` span every scanned LUN, each
+        tagged with ``.lun``. For the GUI partition list."""
+        class _CombinedGpt:
+            partentries = list(self._partentries)
+            sectorsize = self.sector_size
+        return _CombinedGpt()
+
     def get_partition(self, name, lun=0, sector_size=None):
-        """Return (start_sector, num_sectors) for a partition, or None."""
+        """Return (start_sector, num_sectors) for a partition on ``lun``, or None."""
         for part in self.read_gpt(lun, sector_size).partentries:
             if part.name == name:
                 return part.sector, part.sectors
         return None
 
-    def read_partition(self, name, lun=0, sector_size=None):
+    def _resolve(self, name, lun, sector_size):
+        """Return (lun, start, count) for a partition. With ``lun`` None, use the
+        scanned map; if it wasn't scanned, fall back to LUN 0."""
+        if lun is None:
+            if name in self.partitions:
+                return self.partitions[name]
+            lun = 0
         found = self.get_partition(name, lun, sector_size)
         if found is None:
-            raise QualcommError("partition %r not found on LUN %d" % (name, lun))
+            return None
         start, count = found
-        return self.read(lun, start, count, sector_size)
+        return lun, start, count
 
-    def write_partition(self, name, data, lun=0, sector_size=None):
-        found = self.get_partition(name, lun, sector_size)
-        if found is None:
-            raise QualcommError("partition %r not found on LUN %d" % (name, lun))
-        start, _count = found
-        return self.write(lun, start, data, sector_size)
+    def read_partition(self, name, lun=None, sector_size=None):
+        resolved = self._resolve(name, lun, sector_size)
+        if resolved is None:
+            raise QualcommError("partition %r not found" % name)
+        rlun, start, count = resolved
+        return self.read(rlun, start, count, sector_size)
 
-    def erase_partition(self, name, lun=0, sector_size=None):
-        found = self.get_partition(name, lun, sector_size)
-        if found is None:
-            raise QualcommError("partition %r not found on LUN %d" % (name, lun))
-        start, count = found
-        return self.erase(lun, str(start), count, sector_size)
+    def write_partition(self, name, data, lun=None, sector_size=None):
+        resolved = self._resolve(name, lun, sector_size)
+        if resolved is None:
+            raise QualcommError("partition %r not found" % name)
+        rlun, start, _count = resolved
+        return self.write(rlun, start, data, sector_size)
+
+    def erase_partition(self, name, lun=None, sector_size=None):
+        resolved = self._resolve(name, lun, sector_size)
+        if resolved is None:
+            raise QualcommError("partition %r not found" % name)
+        rlun, start, count = resolved
+        return self.erase(rlun, str(start), count, sector_size)

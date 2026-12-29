@@ -41,7 +41,7 @@ class GetDevInfoQualcommTest(unittest.TestCase):
         self.devhandler.options = {"qc_loader": __file__, "qc_storage": "emmc"}
         fake_client = MagicMock()
         fake_client.connect.return_value = True
-        fake_client.read_gpt.return_value = "GPT_OBJECT"
+        fake_client.combined_gpt.return_value = "GPT_OBJECT"
         orig_c, orig_a = client_mod.QualcommClient, adapter_mod.QualcommDaAdapter
         client_mod.QualcommClient = lambda *a, **k: fake_client
         adapter_mod.QualcommDaAdapter = lambda *a, **k: "ADAPTER"
@@ -55,6 +55,7 @@ class GetDevInfoQualcommTest(unittest.TestCase):
         self.assertEqual(self.phone_info.get("family"), QUALCOMM)
         fake_client.connect.assert_called_once()
         fake_client.setup.assert_called_once()
+        fake_client.scan_partitions.assert_called_once()  # all LUNs scanned
         self.assertEqual(self.devhandler.qc_adapter, "ADAPTER")
 
     def test_detection_failure_falls_back_to_mediatek_path(self):

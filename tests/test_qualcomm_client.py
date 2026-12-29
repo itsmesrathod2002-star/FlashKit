@@ -145,6 +145,66 @@ class ClientPartitionTest(unittest.TestCase):
             client.read_partition("nope")
 
 
+def _part(name, sector, sectors):
+    p = type("Part", (), {})()
+    p.name, p.sector, p.sectors = name, sector, sectors
+    return p
+
+
+class ScanPartitionsTest(unittest.TestCase):
+    """A UFS device spreads partitions across LUNs; each must resolve to its own."""
+
+    def _client(self):
+        from unittest.mock import MagicMock
+        client = QualcommClient(usb=MagicMock())
+        self.gpts = {
+            0: [_part("boot", 10, 2), _part("system", 100, 50)],
+            4: [_part("modem", 20, 3)],
+        }
+
+        def fake_read_gpt(lun=0, sector_size=None):
+            if lun in self.gpts:
+                g = type("G", (), {})()
+                g.partentries = self.gpts[lun]
+                return g
+            raise QualcommError("no GPT on LUN %d" % lun)
+
+        client.read_gpt = fake_read_gpt
+        return client
+
+    def test_scan_builds_name_to_lun_map(self):
+        client = self._client()
+        client.scan_partitions(max_lun=6)
+        self.assertEqual(client.partitions["boot"], (0, 10, 2))
+        self.assertEqual(client.partitions["modem"], (4, 20, 3))
+        self.assertEqual(client.luns, [0, 4])
+
+    def test_combined_gpt_spans_luns_and_tags_lun(self):
+        client = self._client()
+        client.scan_partitions()
+        tagged = {p.name: p.lun for p in client.combined_gpt().partentries}
+        self.assertEqual(tagged, {"boot": 0, "system": 0, "modem": 4})
+
+    def test_operation_resolves_to_partition_lun(self):
+        client = self._client()
+        client.scan_partitions()
+        calls = []
+        client.read = lambda lun, start, count, ss=None: calls.append((lun, start, count)) or b""
+        client.read_partition("modem")
+        self.assertEqual(calls[-1], (4, 20, 3))  # modem lives on LUN 4
+        client.read_partition("boot")
+        self.assertEqual(calls[-1], (0, 10, 2))
+
+    def test_explicit_lun_overrides_the_map(self):
+        client = self._client()
+        client.scan_partitions()
+        calls = []
+        client.read = lambda lun, start, count, ss=None: calls.append((lun, start, count)) or b""
+        # Force LUN 0; get_partition reads LUN 0's GPT where "boot" lives.
+        client.read_partition("boot", lun=0)
+        self.assertEqual(calls[-1], (0, 10, 2))
+
+
 class CliRouteTest(unittest.TestCase):
     def test_route_qualcomm_proceeds(self):
         self.assertEqual(edl.route("qualcomm"), (True, 0, None))

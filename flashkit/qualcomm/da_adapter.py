@@ -47,9 +47,11 @@ class _MtkStub:
 
 
 class QualcommDaAdapter:
-    def __init__(self, client, sendlog=None, lun=0):
+    def __init__(self, client, sendlog=None, lun=None):
         self.client = client
         self.sendlog = sendlog or (lambda *_: None)
+        # Default None: the client resolves each partition to its own LUN from
+        # the scanned GPT map. A concrete value forces every operation onto it.
         self.lun = lun
         self.mtk = _MtkStub()
         # The panels replace this to intercept the DA handler's normal exit;
@@ -100,6 +102,8 @@ class QualcommDaAdapter:
 
     def _gpt(self, args):
         lun = self._lun(args)
+        if lun is None:
+            lun = 0  # a raw GPT dump needs a concrete LUN; default to the first
         data = self.client.read(lun, 0, 34)  # protective MBR + header + entries
         path = os.path.join(args.directory, "gpt_main%d.bin" % lun)
         with open(path, "wb") as fh:

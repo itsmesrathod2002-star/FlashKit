@@ -239,7 +239,10 @@ def _connect_qualcomm(thread, devhandler, update):
         with open(loader, "rb") as fh:
             programmer = fh.read()
         client.setup(programmer, storage=storage, sector_size=sector_size)
-        _, gpt = None, client.read_gpt()
+        # Scan every LUN so partitions from all of them are listed, each tagged
+        # with its LUN; operations then resolve to the right LUN automatically.
+        client.scan_partitions()
+        gpt = client.combined_gpt()
         devhandler.qc_adapter = QualcommDaAdapter(client, sendlog=thread.sendToLogSignal.emit)
         update(daInit=True, family=QUALCOMM, chipset="Qualcomm EDL (Firehose)",
                bootMode="EDL mode", gpt=gpt)
@@ -1319,6 +1322,12 @@ class MainWindow(QMainWindow):
         layout.setSpacing(10)
         return row, layout
 
+    @staticmethod
+    def _partition_label(partition):
+        """Row label for a partition; Qualcomm entries show their LUN."""
+        lun = getattr(partition, "lun", None)
+        return f"{partition.name}   ·   LUN {lun}" if lun is not None else partition.name
+
     def _build_check_row(self, parent, name: str, size: int, mode: str, on_toggle):
         row, rl = self._new_row(parent, mode)
         cb = QCheckBox(name, row)
@@ -1367,7 +1376,7 @@ class MainWindow(QMainWindow):
             psize = partition.sectors * sectorsize
             row, cb = self._build_check_row(
                 read_container,
-                partition.name,
+                self._partition_label(partition),
                 psize,
                 "read",
                 lambda _=False: self._update_summary(
@@ -1394,7 +1403,7 @@ class MainWindow(QMainWindow):
         for partition in entries:
             psize = partition.sectors * sectorsize
             row, rl = self._new_row(write_container, "write")
-            qc = CheckBox(partition.name, row)
+            qc = CheckBox(self._partition_label(partition), row)
             qc.setReadOnly(True)  # follows the chosen file
             qc.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             qc.setFixedWidth(180)
@@ -1445,7 +1454,7 @@ class MainWindow(QMainWindow):
             psize = partition.sectors * sectorsize
             row, cb = self._build_check_row(
                 erase_container,
-                partition.name,
+                self._partition_label(partition),
                 psize,
                 "erase",
                 lambda _=False: self._update_summary(

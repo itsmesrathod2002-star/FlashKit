@@ -33,7 +33,8 @@ class DaAdapterTest(unittest.TestCase):
         out = self._path("boot.bin")
         ok = self.adapter.handle_da_cmds(None, "r", Args(partitionname="boot", filename=out))
         self.assertTrue(ok)
-        self.client.read_partition.assert_called_once_with("boot", 0)
+        # lun None => the client resolves the partition's own LUN from the GPT map.
+        self.client.read_partition.assert_called_once_with("boot", None)
         with open(out, "rb") as fh:
             self.assertEqual(fh.read(), b"BOOTDATA")
         self.assertEqual(self.closed, [True])  # close() called
@@ -44,12 +45,12 @@ class DaAdapterTest(unittest.TestCase):
             fh.write(b"\xaa" * 512)
         ok = self.adapter.handle_da_cmds(None, "w", Args(partitionname="boot", filename=src))
         self.assertTrue(ok)
-        self.client.write_partition.assert_called_once_with("boot", b"\xaa" * 512, 0)
+        self.client.write_partition.assert_called_once_with("boot", b"\xaa" * 512, None)
 
     def test_erase_calls_client(self):
         ok = self.adapter.handle_da_cmds(None, "e", Args(partitionname="misc"))
         self.assertTrue(ok)
-        self.client.erase_partition.assert_called_once_with("misc", 0)
+        self.client.erase_partition.assert_called_once_with("misc", None)
 
     def test_gpt_dumps_raw_sectors(self):
         self.client.read.return_value = b"\x00" * 1024
