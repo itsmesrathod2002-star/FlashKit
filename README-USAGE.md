@@ -421,3 +421,77 @@ python stage2.py memwrite [start addr] --filename filename.bin
 python stage2.py keys --mode [sej, dxcc]
 ``
 For dxcc, you need to use plstage instead of stage
+
+---------------------------------------------------------------------------------------------------------------
+
+## Qualcomm EDL usage (experimental)
+
+For Qualcomm devices in EDL mode, use `edl.py` instead of `mtk.py`. It
+auto-detects the connected device by its USB vendor id (Qualcomm = `05c6`); if a
+MediaTek device is found instead, it points you back at `mtk.py`.
+
+Every command needs a **signed Firehose programmer (`.mbn`/`.elf`) for your exact
+device**, passed with `--loader`. FlashKit cannot bypass secure boot — you must
+supply the loader. Common options:
+
+- `--loader <file>` — the Firehose programmer (required)
+- `--storage <type>` — `ufs` (default), `emmc`, `nvme`, `spinor`, `nand`, `sata`
+- `--sectorsize <n>` — sector size in bytes (default 512; UFS is usually 4096)
+- `--reset` — reboot the device after the command finishes
+- `--debug` — verbose logging
+
+### List partitions (GPT)
+
+List the partitions of physical partition / LUN 0
+
+```shell
+python edl.py --loader prog_firehose_ddr.elf printgpt --lun 0
+```
+
+### Read flash
+
+Dump the boot partition to boot.img (by partition name, via GPT lookup)
+
+```shell
+python edl.py --loader prog_firehose_ddr.elf r boot boot.img
+```
+
+Read a partition on another LUN (e.g. UFS LUN 4)
+
+```shell
+python edl.py --loader prog_firehose_ddr.elf --storage ufs --sectorsize 4096 r modem modem.img --lun 4
+```
+
+Raw read: 8 sectors starting at sector 0 of LUN 0 to dump.bin
+
+```shell
+python edl.py --loader prog_firehose_ddr.elf rl 0 0 8 dump.bin
+```
+
+### Write flash
+
+Write boot.img back to the boot partition (by name)
+
+```shell
+python edl.py --loader prog_firehose_ddr.elf w boot boot.img
+```
+
+### Erase flash
+
+Erase the misc partition, then reboot
+
+```shell
+python edl.py --loader prog_firehose_ddr.elf --reset e misc
+```
+
+### Reset
+
+Reboot the device
+
+```shell
+python edl.py --loader prog_firehose_ddr.elf reset
+```
+
+The Qualcomm EDL protocol is a Python port of Qualcomm's
+[qdl](https://github.com/qualcomm/qdl) (BSD-3-Clause); see
+`flashkit/qualcomm/THIRD_PARTY_NOTICES.md`.
