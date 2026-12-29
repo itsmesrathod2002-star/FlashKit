@@ -59,6 +59,7 @@ include = [
     "/mtkclient",
     "/Tools/*.py",
     "/mtk.py",
+    "/edl.py",
     "/mtk_gui.py",
     "/stage2.py",
     "/LICENSE",
@@ -72,6 +73,7 @@ packages = ["flashkit", "mtkclient"]
 "Tools/brom_to_offs.py" = "flashkit/Tools/brom_to_offs.py"
 "Tools/da_parser.py" = "flashkit/Tools/da_parser.py"
 "mtk.py" = "flashkit/mtk.py"
+"edl.py" = "flashkit/edl.py"
 "mtk_gui.py" = "flashkit/mtk_gui.py"
 "stage2.py" = "flashkit/stage2.py"
 "LICENSE" = "LICENSE"

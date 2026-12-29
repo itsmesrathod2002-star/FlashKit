@@ -31,6 +31,7 @@ On some devices, preloader is deactivated, but you can reactivate it by running 
 - heapbait exploit [chimera], creds to [R0rt1z2],[Shomy]
 - Chaosmaster
 - Geert-Jan Kreileman (GUI, design & fixes)
+- Qualcomm EDL protocol ported from [qdl](https://github.com/qualcomm/qdl) (BSD-3-Clause, Linaro Ltd. / Bjorn Andersson)
 - All contributors
 
 ### Installation
@@ -43,6 +44,24 @@ On some devices, preloader is deactivated, but you can reactivate it by running 
 
 ### Usage
 [See usage instructions](README-USAGE.md)
+
+### Qualcomm EDL (experimental)
+
+FlashKit is going multi-chipset. Alongside MediaTek, there is early support for
+Qualcomm devices in EDL mode (Sahara + Firehose), driven by `edl.py`, which
+auto-detects the connected device by its USB vendor id:
+
+```bash
+python edl.py --loader prog_firehose_ddr.elf printgpt --lun 0
+python edl.py --loader prog_firehose_ddr.elf r boot boot.img
+python edl.py --loader prog_firehose_ddr.elf w boot boot.img
+python edl.py --loader prog_firehose_ddr.elf --reset e misc
+```
+
+Flashing requires a **signed Firehose programmer (`.mbn`/`.elf`) for your exact
+device**, passed with `--loader`; FlashKit cannot bypass secure boot. The
+protocol code is a Python port of Qualcomm's [`qdl`](https://github.com/qualcomm/qdl)
+(BSD-3-Clause) — see [`flashkit/qualcomm/THIRD_PARTY_NOTICES.md`](flashkit/qualcomm/THIRD_PARTY_NOTICES.md).
 
 ### Development
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the project layout and how a command

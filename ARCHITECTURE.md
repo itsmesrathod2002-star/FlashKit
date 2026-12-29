@@ -14,14 +14,17 @@ operations. It began as, and stays import-compatible with, MTKClient.
 
 ```
 flashkit/            The installable package (all application code).
-  Library/           Core logic: protocol, exploits, hardware, connections.
+  Library/           Core logic: MediaTek protocol, exploits, hardware, connections.
+  chipset/           Chipset-neutral seam: USB-VID detection and transport routing.
+  qualcomm/          Qualcomm EDL support (Sahara + Firehose), USB transport, client.
   config/            Chip tables, USB IDs, and asset-path resolution.
   gui/               PySide6 desktop UI.
   Loader/            Stock MediaTek DA binaries (data).
   payloads/          BootROM/DA exploit payloads (data).
   Windows/           Bundled libusb DLLs (data).
 mtkclient/           Compatibility shim: re-exports flashkit.* under the old name.
-mtk.py               CLI entry point        -> flashkit.Library.mtk_main.Main
+mtk.py               MediaTek CLI entry     -> flashkit.Library.mtk_main.Main
+edl.py               Qualcomm EDL CLI entry -> flashkit.qualcomm.client (VID auto-detect)
 mtk_gui.py           GUI entry point        -> flashkit.gui + Library
 stage2.py            Standalone stage-2 USB client (used after `mtk stage`).
 mtk_api.py           Minimal scripting example over the DA handler.
@@ -94,6 +97,27 @@ directly — it goes through the same `DaHandler` the CLI uses.
    `mtk_daloader.writeflash`.
 4. `mtk_daloader` forwards to the active backend (`xflash`/`xmlflash`/`legacy`),
    which streams the data to the phone.
+
+## Multi-chipset (Qualcomm EDL)
+
+FlashKit started MediaTek-only; Qualcomm support is added as a sibling, not by
+reworking the MediaTek path.
+
+- `flashkit/chipset/` is the vendor-neutral seam. `registry.identify(vid)` maps
+  a USB vendor id to a family (`mediatek` / `qualcomm`); `detect.detect_family()`
+  scans the bus; `transport.transport_for_vid()` routes a device to its pipe.
+- `flashkit/qualcomm/` is the EDL stack, layered like the protocol itself:
+  `usb.EdlUsb` (bulk transport, reuses `Library/Connection/usblib`) →
+  `sahara.Sahara` (uploads the signed Firehose programmer) →
+  `firehose.Firehose` (XML read/write/erase by LUN+sector) →
+  `client.QualcommClient` (orchestration + GPT lookup, reusing the existing
+  `Library/Partitions/gpt` parser).
+- `edl.py` is the CLI entry: it auto-detects by VID and runs EDL operations, or
+  points at `mtk.py` for a MediaTek device. The MediaTek entry is untouched.
+- The protocol is a Python port of Qualcomm's `qdl` (BSD-3-Clause); the notice
+  lives in `flashkit/qualcomm/THIRD_PARTY_NOTICES.md`. Everything is mock-tested
+  with a scripted fake USB (`tests/test_qualcomm_*.py`); real flashing needs a
+  device in EDL mode and its signed programmer.
 
 ## Conventions
 
