@@ -716,28 +716,25 @@ class DaHandler(metaclass=LogBase):
             print("Failed to format all partitions.")
         return count_fp == len(partitions)
 
+    def wipe_sectors(self, sector: int, sectors: int, parttype: str) -> bool:
+        """Overwrite sectors with zeroes, stopping at the first failed write."""
+        wipedata = b"\x00" * 0x200000
+        pos = sector * self.config.pagesize
+        end = pos + sectors * self.config.pagesize
+        while pos < end:
+            wsize = min(end - pos, len(wipedata))
+            if not self.mtk.daloader.writeflash(addr=pos, length=wsize, filename="", wdata=wipedata[:wsize],
+                                                parttype=parttype):
+                print(f"Failed to format sector {pos // self.config.pagesize} with " +
+                      f"sector count {(end - pos) // self.config.pagesize}.")
+                return False
+            pos += wsize
+        print(f"Formatted sector {sector} with sector count {sectors}.")
+        return True
+
     def da_ess(self, sector: int, sectors: int, parttype: str):
         if parttype == "user" or parttype is None:
-            wipedata = b"\x00" * 0x200000
-            error = False
-            while sectors:
-                sectorsize = sectors * self.config.pagesize
-                wsize = min(sectorsize, 0x200000)
-                if self.mtk.daloader.writeflash(addr=sector * self.config.pagesize,
-                                                length=wsize,
-                                                filename="",
-                                                wdata=wipedata[:wsize],
-                                                parttype="user"):
-                    print(
-                        f"Failed to format sector {str(sector)} with " +
-                        f"sector count {str(sectors)}.")
-                    error = True
-                    break
-                sectors -= (wsize // self.config.pagesize)
-                sector += (wsize // self.config.pagesize)
-            if not error:
-                print(
-                    f"Formatted sector {str(sector)} with sector count {str(sectors)}.")
+            self.wipe_sectors(sector=sector, sectors=sectors, parttype="user")
         else:
             pos = 0
             self.mtk.daloader.formatflash(addr=sector * self.config.pagesize,
@@ -755,34 +752,11 @@ class DaHandler(metaclass=LogBase):
                 res = self.mtk.daloader.detect_partition(partition, parttype)
                 if res[0]:
                     rpartition = res[1]
-                    rsectors = min(sectors * self.config.pagesize,
-                                   rpartition.sectors * self.config.pagesize)
-                    if sectors > rsectors:
-                        self.error(f"Partition {partition} only has {rsectors}, you were using {sectors}. " +
-                                   "Aborting")
+                    if sectors > rpartition.sectors:
+                        self.error(f"Partition {partition} only has {rpartition.sectors} sectors, " +
+                                   f"you were using {sectors}. Aborting")
                         continue
-                    wipedata = b"\x00" * 0x200000
-                    error = False
-                    sector = rpartition.sector
-                    while sectors:
-                        sectorsize = sectors * self.mtk.daloader.daconfig.pagesize
-                        wsize = min(sectorsize, 0x200000)
-                        if self.mtk.daloader.writeflash(addr=sector * self.config.pagesize,
-                                                        length=wsize,
-                                                        filename="",
-                                                        wdata=wipedata[:wsize],
-                                                        parttype=parttype):
-                            print(
-                                f"Failed to format sector {str(sector)} with " +
-                                f"sector count {str(sectors)}.")
-                            error = True
-                            break
-                        sectors -= (wsize // self.config.pagesize)
-                        sector += (wsize // self.config.pagesize)
-                    if not error:
-                        print(
-                            f"Formatted sector {str(rpartition.sector)} with " +
-                            f"sector count {str(sectors)}.")
+                    self.wipe_sectors(sector=rpartition.sector, sectors=sectors, parttype=parttype)
                 else:
                     self.error(f"Error: Couldn't detect partition: {partition}\nAvailable partitions:")
                     for rpartition in res[1]:
@@ -1491,7 +1465,7 @@ class DaHandler(metaclass=LogBase):
                              filename=os.path.join(directory, f"dump_dram_{hex(dramaddr)}.bin"), registers=False)
             elif subcmd == "poke":
                 addr = getint(args.address)
-                filename = args.filename
+                filename = getattr(args, "filename", None)
                 data = args.data
                 self.da_poke(addr=addr, data=data, filename=filename)
             elif subcmd == "generatekeys":

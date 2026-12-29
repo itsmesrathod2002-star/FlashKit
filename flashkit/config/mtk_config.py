@@ -1,5 +1,6 @@
 import os
 import logging
+from copy import copy
 from flashkit.Library.gui_utils import LogBase
 from flashkit.config.brom_config import Chipconfig, DAmodes, hwconfig
 
@@ -64,6 +65,7 @@ class MtkConfig(metaclass=LogBase):
         self.socid = None
         self.target_config = None
         self.chipconfig = Chipconfig()
+        self.chip_overrides = {}  # values given on the command line
         self.gpt_settings = None
         self.hwparam = None
         self.hwparam_path = "."
@@ -200,6 +202,15 @@ class MtkConfig(metaclass=LogBase):
         else:
             self.chipconfig = Chipconfig()
         self.default_values(hwcode)
+        if self.chip_overrides:
+            self.chipconfig = copy(self.chipconfig)  # don't change the shared chip table
+            for name, value in self.chip_overrides.items():
+                setattr(self.chipconfig, name, value)
+
+    def override_chip_value(self, name: str, value: int):
+        """Set a chip value that is kept when the chip is detected later."""
+        self.chip_overrides[name] = value
+        setattr(self.chipconfig, name, value)
 
     def get_watchdog_addr(self):
         wdt = self.chipconfig.watchdog

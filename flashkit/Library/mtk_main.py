@@ -84,20 +84,20 @@ class ArgHandler(metaclass=LogBase):
         except AttributeError:
             pass
         try:
-            if args.da_address is not None:
-                config.chipconfig.da_payload_addr = getint(args.da_address)
-                self.info("O:DA offset:\t\t\t" + args.da_address)
+            if args.da_addr is not None:
+                config.override_chip_value("da_payload_addr", getint(args.da_addr))
+                self.info("O:DA offset:\t\t\t" + args.da_addr)
         except AttributeError:
             pass
         try:
-            if args.brom_address is not None:
-                config.chipconfig.brom_payload_addr = getint(args.brom_address)
-                self.info("O:Payload offset:\t\t" + args.brom_address)
+            if args.brom_addr is not None:
+                config.override_chip_value("brom_payload_addr", getint(args.brom_addr))
+                self.info("O:Payload offset:\t\t" + args.brom_addr)
         except AttributeError:
             pass
         try:
-            if args.watchdog_address is not None:
-                config.chipconfig.watchdog = getint(args.wdt)
+            if args.wdt is not None:
+                config.override_chip_value("watchdog", getint(args.wdt))
                 self.info("O:Watchdog addr:\t\t" + args.wdt)
         except AttributeError:
             pass
@@ -107,14 +107,14 @@ class ArgHandler(metaclass=LogBase):
         except AttributeError:
             pass
         try:
-            if args.uart_address is not None:
-                config.chipconfig.uart = getint(args.uart_address)
-                self.info("O:Uart addr:\t\t" + args.uart_address)
+            if args.uart_addr is not None:
+                config.override_chip_value("uart", getint(args.uart_addr))
+                self.info("O:Uart addr:\t\t" + args.uart_addr)
         except AttributeError:
             pass
         try:
             if args.var1 is not None:
-                config.chipconfig.var1 = getint(args.var1)
+                config.override_chip_value("var1", getint(args.var1))
                 self.info("O:Var1:\t\t" + hex(config.chipconfig.var1))
         except AttributeError:
             pass
