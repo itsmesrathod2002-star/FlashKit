@@ -1,5 +1,19 @@
+# Full install for development and CI.
+#
+# pyproject.toml is the source of truth: [project].dependencies is what the
+# package needs at runtime, [tool] groups cover the rest. This file lists the
+# same packages so that `pip install -r requirements.txt` works without a build.
+#
+#   runtime     -> installed by `pip install flashkit`
+#   build       -> wheel, setuptools
+#   lint        -> flake8 (CI gate; ruff is in the pyproject dev group)
+#   tools extra -> keystone-engine, capstone, unicorn (offline Tools/ scripts)
+
+# build
 wheel
 setuptools
+
+# runtime (keep in step with pyproject.toml [project].dependencies)
 pyusb
 pycryptodome
 pycryptodomex
@@ -7,9 +21,12 @@ colorama
 shiboken6
 pyside6
 pyserial
+mfusepy
+
+# lint
 flake8
+
+# tools extra (optional, see pyproject.toml optional-dependencies.tools)
 keystone-engine
 capstone
 unicorn
-mfusepy
-

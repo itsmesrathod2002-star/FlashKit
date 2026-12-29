@@ -44,6 +44,22 @@ On some devices, preloader is deactivated, but you can reactivate it by running 
 ### Usage
 [See usage instructions](README-USAGE.md)
 
+### Development
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the project layout and how a command
+flows through the code.
+
+```bash
+pip install -r requirements.txt   # full dev install (runtime + build + lint + tools)
+python -m pytest                  # run the test suite (no device needed)
+ruff check .                      # lint
+```
+
+The offline helpers in `Tools/` need the optional extra:
+`pip install -e ".[tools]"` (capstone, keystone-engine, unicorn).
+
+Standalone executables are built with PyInstaller from `mtk_console.spec` (CLI)
+and `mtk_standalone.spec` (GUI).
+
 ### Use Re LiveDVD (everything ready to go, based on Ubuntu):
 User: user, Password:user (based on Ubuntu 22.04 LTS)
 

@@ -18,6 +18,7 @@ dist
 # Data read from a connected phone (contains device identifiers), never commit.
 /USERDATA/
 /logs/
+/.state
 /hwparam.json
 /frp.bin
 /gpt.bin

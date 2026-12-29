@@ -22,6 +22,14 @@ dependencies = [
     "pyserial",
     "mfusepy"
 ]
+# Optional, only for the offline scripts in Tools/ (disassembly and preloader
+# emulation). The package imports them lazily, so the core tool runs without them.
+# Install with: pip install flashkit[tools]
+optional-dependencies.tools = [
+    "capstone",
+    "keystone-engine",
+    "unicorn",
+]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python :: 3",
