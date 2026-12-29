@@ -18,6 +18,8 @@ from PySide6.QtWidgets import QMainWindow, QApplication, QWidget, QCheckBox, QVB
 from flashkit.Library.mtk_class import Mtk
 from flashkit.Library.Connection.devicehandler import DeviceDisconnectedError, OperationCancelled
 from flashkit.Library.DA.mtk_da_handler import DaHandler
+from flashkit.chipset.detect import detect_family
+from flashkit.chipset.registry import QUALCOMM
 from flashkit.Library.Partitions.gpt import GptSettings
 from flashkit.Library.mtk_main import Main
 from flashkit.config.mtk_config import MtkConfig
@@ -185,6 +187,12 @@ class DeviceHandler(QObject):
                 self.sendToLogSignal.emit(f"Closing the port failed: {err}")
 
 
+QUALCOMM_GUI_HINT = (
+    "Qualcomm EDL device detected (USB 05c6). Flashing Qualcomm devices from the "
+    "GUI is still in progress — for now use the command line:\n"
+    "python edl.py --loader <programmer.elf> printgpt")
+
+
 def getDevInfo(thread, parameters):
     """Worker: wait for a phone, connect, upload the DA and read the partition table."""
     _loglevel, phone_info, devhandler = parameters
@@ -200,6 +208,17 @@ def getDevInfo(thread, parameters):
     def chipset(mtk_class):
         chipconfig = mtk_class.config.chipconfig
         return f"{chipconfig.name} ({chipconfig.description})"
+
+    # Vendor auto-detect: a Qualcomm device speaks EDL, not the MediaTek
+    # protocol, so running the MediaTek handshake on it would only fail
+    # confusingly. Recognise it and point at the EDL tool.
+    try:
+        family = detect_family()
+    except Exception:
+        family = None
+    if family == QUALCOMM:
+        update(cantConnect=True, family=QUALCOMM, errorText=QUALCOMM_GUI_HINT)
+        return
 
     error = None
     try:
@@ -737,7 +756,8 @@ class MainWindow(QMainWindow):
         self._connected = False
         self._restart_pending = False
         self.devhandler.reset()
-        self.phoneInfo = {"chipset": "", "bootMode": "", "daInit": False, "cdcInit": False, "cantConnect": False}
+        self.phoneInfo = {"chipset": "", "bootMode": "", "daInit": False, "cdcInit": False,
+                          "cantConnect": False, "family": None}
         thread = asyncThread(parent=self.app, n=0, function=getDevInfo,
                              parameters=[self.loglevel, self.phoneInfo, self.devhandler])
         thread.sendToLogSignal.connect(self.sendToLog)
@@ -823,10 +843,11 @@ class MainWindow(QMainWindow):
             self.ui.phoneInfoTextbox.setText(self.tr("Phone disconnected"))
             self._set_status_state("waiting", "Disconnected · Waiting for phone")
         else:
-            self.ui.phoneInfoTextbox.setText(self.tr("Waiting for MediaTek device"))
+            self.ui.phoneInfoTextbox.setText(self.tr("Waiting for a device"))
             self._set_status_state("waiting", "Waiting for phone")
-        self.ui.phoneDebugInfoTextbox.setText(
-            self.tr("Power it off, hold Vol+ and Vol−, then plug in the USB cable. It connects by itself."))
+        self.ui.phoneDebugInfoTextbox.setText(self.tr(
+            "MediaTek: power off, hold Vol+ and Vol−, then plug in USB — it connects by itself. "
+            "Qualcomm: connect it in EDL (9008) mode."))
 
     @Slot(str, str, str)
     def on_connection_state(self, state, title, text):
@@ -1464,7 +1485,7 @@ class MainWindow(QMainWindow):
                 self.ui.steps.set_step(4)
                 self.ui.guideCard.setVisible(False)
                 self.ui.deviceCard.setVisible(True)
-                self.ui.phoneInfoTextbox.setText(chipset or "MediaTek device")
+                self.ui.phoneInfoTextbox.setText(chipset or "Device connected")
                 self.ui.phoneDebugInfoTextbox.setText(
                     f"Connected in {boot_mode[:1].lower() + boot_mode[1:]}. Keep the cable connected while you work.")
                 self._populate_device_info(phone_info)
@@ -1484,6 +1505,16 @@ class MainWindow(QMainWindow):
                     btn.setEnabled(True)
                 self.ui.navButtons[1].setChecked(True)
                 self.ui.pageStack.setCurrentIndex(1)
+            elif phone_info.get('family') == QUALCOMM:
+                self.ui.steps.set_step(min(self.ui.steps.current, 3), failed=True)
+                self.ui.phoneInfoTextbox.setText(
+                    QCoreApplication.translate("main", "Qualcomm EDL device detected")
+                )
+                self.ui.phoneDebugInfoTextbox.setText(
+                    phone_info.get('errorText') or QUALCOMM_GUI_HINT
+                )
+                self.ui.retryBtn.setVisible(True)
+                self._set_status_state("error", "Qualcomm EDL (use edl.py)")
             elif phone_info.get('cantConnect'):
                 self.ui.steps.set_step(min(self.ui.steps.current, 3), failed=True)
                 self.ui.phoneInfoTextbox.setText(
