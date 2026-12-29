@@ -1,0 +1,8 @@
+include README.md
+include LICENSE
+include flashkit/Loader/*.bin
+include flashkit/Loader/Preloader/*.bin
+include flashkit/payloads/*.bin
+include flashkit/Windows/*.dll
+include flashkit/gui/images/*.png
+

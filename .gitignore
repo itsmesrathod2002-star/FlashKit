@@ -1,0 +1,24 @@
+__pycache__
+# Compiled python modules.
+*.pyc
+.idea
+DA_*.bin
+
+# Setuptools distribution folder.
+/dist/
+
+# Python egg metadata, regenerated from source files by setuptools.
+/*.egg-info
+/*.egg
+
+# Pyinstaller stuff
+build
+dist
+
+# Data read from a connected phone (contains device identifiers), never commit.
+/USERDATA/
+/logs/
+/hwparam.json
+/frp.bin
+/gpt.bin
+/gpt_backup.bin
