@@ -15,6 +15,9 @@ DA_*.bin
 build
 dist
 
+# Local PR helper, not part of the codebase.
+/PR_DESCRIPTION.md
+
 # Data read from a connected phone (contains device identifiers), never commit.
 /USERDATA/
 /logs/
