@@ -104,11 +104,11 @@ class ClientPartitionTest(unittest.TestCase):
             def __init__(self):
                 self.calls = []
 
-            def read(self, lun, start, count, ss):
+            def read(self, lun, start, count, ss, progress=None):
                 self.calls.append(("read", lun, start, count, ss))
                 return b"\x00" * (count * ss)
 
-            def program(self, lun, start, data, ss):
+            def program(self, lun, start, data, ss, progress=None):
                 self.calls.append(("program", lun, start, len(data), ss))
                 return len(data) // ss
 
@@ -189,7 +189,7 @@ class ScanPartitionsTest(unittest.TestCase):
         client = self._client()
         client.scan_partitions()
         calls = []
-        client.read = lambda lun, start, count, ss=None: calls.append((lun, start, count)) or b""
+        client.read = lambda lun, start, count, ss=None, progress=None: calls.append((lun, start, count)) or b""
         client.read_partition("modem")
         self.assertEqual(calls[-1], (4, 20, 3))  # modem lives on LUN 4
         client.read_partition("boot")
@@ -199,7 +199,7 @@ class ScanPartitionsTest(unittest.TestCase):
         client = self._client()
         client.scan_partitions()
         calls = []
-        client.read = lambda lun, start, count, ss=None: calls.append((lun, start, count)) or b""
+        client.read = lambda lun, start, count, ss=None, progress=None: calls.append((lun, start, count)) or b""
         # Force LUN 0; get_partition reads LUN 0's GPT where "boot" lives.
         client.read_partition("boot", lun=0)
         self.assertEqual(calls[-1], (0, 10, 2))

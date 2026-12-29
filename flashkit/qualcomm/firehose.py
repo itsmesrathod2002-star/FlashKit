@@ -138,8 +138,11 @@ class Firehose:
             raise FirehoseError("sector size is unknown; call configure first")
         return sector_size
 
-    def read(self, lun, start_sector, num_sectors, sector_size=None):
-        """Read ``num_sectors`` from physical partition ``lun``. Returns bytes."""
+    def read(self, lun, start_sector, num_sectors, sector_size=None, progress=None):
+        """Read ``num_sectors`` from physical partition ``lun``. Returns bytes.
+
+        ``progress`` is an optional callback invoked with the cumulative number
+        of bytes read, for a progress indicator."""
         sector_size = self._geometry(sector_size)
         attrs = {
             "SECTOR_SIZE_IN_BYTES": sector_size,
@@ -161,15 +164,20 @@ class Firehose:
                 raise FirehoseError(
                     "short read: got %d of %d bytes" % (len(out), want))
             out += chunk
+            if progress:
+                progress(min(len(out), want))
 
         tail = self._read_response()
         if not tail.ack:
             raise FirehoseError("read failed after data: %s" % (tail.logs or tail.attrs))
         return bytes(out[:want])
 
-    def program(self, lun, start_sector, data, sector_size=None):
+    def program(self, lun, start_sector, data, sector_size=None, progress=None):
         """Write ``data`` (a multiple of the sector size) to ``lun`` starting at
-        ``start_sector``. Streams in max-payload chunks."""
+        ``start_sector``. Streams in max-payload chunks.
+
+        ``progress`` is an optional callback invoked with the cumulative number
+        of bytes written."""
         sector_size = self._geometry(sector_size)
         if len(data) % sector_size:
             raise FirehoseError(
@@ -189,6 +197,8 @@ class Firehose:
         step = max(1, self.max_payload_size // sector_size) * sector_size
         for pos in range(0, len(data), step):
             self.usb.write(data[pos:pos + step])
+            if progress:
+                progress(min(pos + step, len(data)))
 
         resp = self._read_response()
         if not resp.ack:

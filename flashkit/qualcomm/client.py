@@ -84,13 +84,13 @@ class QualcommClient:
         return self.firehose
 
     # -- raw sector operations ------------------------------------------
-    def read(self, lun, start_sector, num_sectors, sector_size=None):
+    def read(self, lun, start_sector, num_sectors, sector_size=None, progress=None):
         return self._fh().read(lun, start_sector, num_sectors,
-                               sector_size or self.sector_size)
+                               sector_size or self.sector_size, progress=progress)
 
-    def write(self, lun, start_sector, data, sector_size=None):
+    def write(self, lun, start_sector, data, sector_size=None, progress=None):
         return self._fh().program(lun, start_sector, data,
-                                  sector_size or self.sector_size)
+                                  sector_size or self.sector_size, progress=progress)
 
     def erase(self, lun, start_sector=None, num_sectors=0, sector_size=None):
         return self._fh().erase(lun, start_sector, num_sectors,
@@ -160,19 +160,19 @@ class QualcommClient:
         start, count = found
         return lun, start, count
 
-    def read_partition(self, name, lun=None, sector_size=None):
+    def read_partition(self, name, lun=None, sector_size=None, progress=None):
         resolved = self._resolve(name, lun, sector_size)
         if resolved is None:
             raise QualcommError("partition %r not found" % name)
         rlun, start, count = resolved
-        return self.read(rlun, start, count, sector_size)
+        return self.read(rlun, start, count, sector_size, progress=progress)
 
-    def write_partition(self, name, data, lun=None, sector_size=None):
+    def write_partition(self, name, data, lun=None, sector_size=None, progress=None):
         resolved = self._resolve(name, lun, sector_size)
         if resolved is None:
             raise QualcommError("partition %r not found" % name)
         rlun, start, _count = resolved
-        return self.write(rlun, start, data, sector_size)
+        return self.write(rlun, start, data, sector_size, progress=progress)
 
     def erase_partition(self, name, lun=None, sector_size=None):
         resolved = self._resolve(name, lun, sector_size)

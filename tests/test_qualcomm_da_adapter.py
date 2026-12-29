@@ -34,7 +34,7 @@ class DaAdapterTest(unittest.TestCase):
         ok = self.adapter.handle_da_cmds(None, "r", Args(partitionname="boot", filename=out))
         self.assertTrue(ok)
         # lun None => the client resolves the partition's own LUN from the GPT map.
-        self.client.read_partition.assert_called_once_with("boot", None)
+        self.client.read_partition.assert_called_once_with("boot", None, progress=None)
         with open(out, "rb") as fh:
             self.assertEqual(fh.read(), b"BOOTDATA")
         self.assertEqual(self.closed, [True])  # close() called
@@ -45,7 +45,7 @@ class DaAdapterTest(unittest.TestCase):
             fh.write(b"\xaa" * 512)
         ok = self.adapter.handle_da_cmds(None, "w", Args(partitionname="boot", filename=src))
         self.assertTrue(ok)
-        self.client.write_partition.assert_called_once_with("boot", b"\xaa" * 512, None)
+        self.client.write_partition.assert_called_once_with("boot", b"\xaa" * 512, None, progress=None)
 
     def test_erase_calls_client(self):
         ok = self.adapter.handle_da_cmds(None, "e", Args(partitionname="misc"))
@@ -62,7 +62,14 @@ class DaAdapterTest(unittest.TestCase):
     def test_explicit_lun_is_honoured(self):
         self.client.read_partition.return_value = b"x"
         self.adapter.handle_da_cmds(None, "r", Args(partitionname="modem", filename=self._path("m.bin"), lun=4))
-        self.client.read_partition.assert_called_once_with("modem", 4)
+        self.client.read_partition.assert_called_once_with("modem", 4, progress=None)
+
+    def test_progress_callback_forwarded(self):
+        marker = object()
+        adapter = QualcommDaAdapter(self.client, progress=marker)
+        self.client.read_partition.return_value = b""
+        adapter.handle_da_cmds(None, "r", Args(partitionname="boot", filename=self._path("b.bin")))
+        self.client.read_partition.assert_called_once_with("boot", None, progress=marker)
 
     def test_unsupported_command_reports_and_fails(self):
         ok = self.adapter.handle_da_cmds(None, "rf", Args(filename=self._path("f.bin")))

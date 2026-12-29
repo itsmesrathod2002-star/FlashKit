@@ -243,7 +243,9 @@ def _connect_qualcomm(thread, devhandler, update):
         # with its LUN; operations then resolve to the right LUN automatically.
         client.scan_partitions()
         gpt = client.combined_gpt()
-        devhandler.qc_adapter = QualcommDaAdapter(client, sendlog=thread.sendToLogSignal.emit)
+        devhandler.qc_adapter = QualcommDaAdapter(
+            client, sendlog=thread.sendToLogSignal.emit,
+            progress=devhandler.sendToProgressSignal.emit)
         update(daInit=True, family=QUALCOMM, chipset="Qualcomm EDL (Firehose)",
                bootMode="EDL mode", gpt=gpt)
     except Exception as err:

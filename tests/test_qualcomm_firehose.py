@@ -75,6 +75,12 @@ class ReadTest(unittest.TestCase):
         got = Firehose(usb).read(0, 0, 1, sector_size=512)
         self.assertEqual(got, b"A" * 300 + b"B" * 212)
 
+    def test_read_reports_cumulative_progress(self):
+        usb = FakeUsb([resp("ACK", rawmode=True), b"A" * 300, b"B" * 212, resp("ACK")])
+        seen = []
+        Firehose(usb).read(0, 0, 1, sector_size=512, progress=seen.append)
+        self.assertEqual(seen, [300, 512])
+
     def test_read_without_rawmode_raises(self):
         usb = FakeUsb([resp("ACK")])  # ACK but no rawmode
         with self.assertRaises(FirehoseError):
@@ -96,6 +102,15 @@ class ProgramTest(unittest.TestCase):
         # writes: XML, chunk(1024), chunk(512)
         self.assertEqual([len(w) for w in usb.writes[1:]], [1024, 512])
         self.assertIn('num_partition_sectors="3"', usb.writes[0].decode())
+
+    def test_program_reports_cumulative_progress(self):
+        data = bytes(1536)  # 3 sectors of 512
+        usb = FakeUsb([resp("ACK"), resp("ACK")])
+        fh = Firehose(usb)
+        fh.max_payload_size = 1024  # 2 sectors per chunk -> 1024 then 512
+        seen = []
+        fh.program(1, 0, data, sector_size=512, progress=seen.append)
+        self.assertEqual(seen, [1024, 1536])
 
     def test_program_rejects_unaligned_data(self):
         with self.assertRaises(FirehoseError):

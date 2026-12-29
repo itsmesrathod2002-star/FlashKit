@@ -47,9 +47,11 @@ class _MtkStub:
 
 
 class QualcommDaAdapter:
-    def __init__(self, client, sendlog=None, lun=None):
+    def __init__(self, client, sendlog=None, lun=None, progress=None):
         self.client = client
         self.sendlog = sendlog or (lambda *_: None)
+        # Called with cumulative bytes done during a read/write, for the UI bar.
+        self.progress = progress
         # Default None: the client resolves each partition to its own LUN from
         # the scanned GPT map. A concrete value forces every operation onto it.
         self.lun = lun
@@ -82,7 +84,8 @@ class QualcommDaAdapter:
         return ok
 
     def _read(self, args):
-        data = self.client.read_partition(args.partitionname, self._lun(args))
+        data = self.client.read_partition(args.partitionname, self._lun(args),
+                                          progress=self.progress)
         with open(args.filename, "wb") as fh:
             fh.write(data)
         self.sendlog("Read %s (%d bytes)" % (args.partitionname, len(data)))
@@ -91,7 +94,8 @@ class QualcommDaAdapter:
     def _write(self, args):
         with open(args.filename, "rb") as fh:
             data = fh.read()
-        self.client.write_partition(args.partitionname, data, self._lun(args))
+        self.client.write_partition(args.partitionname, data, self._lun(args),
+                                    progress=self.progress)
         self.sendlog("Wrote %s -> %s" % (args.filename, args.partitionname))
         return True
 
