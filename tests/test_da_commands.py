@@ -64,6 +64,44 @@ class WipeTest(unittest.TestCase):
         self.assertNotIn("Formatted", out)
 
 
+class EsNonUserTest(unittest.TestCase):
+    """es on a non-user area (boot1/lu2/...) must erase the named partition's
+    real location, never sector 0 of the whole area."""
+
+    def _handler(self, detect, format_ok=True):
+        handler = object.__new__(DaHandler)
+        handler.config = SimpleNamespace(pagesize=512)
+        handler.mtk = MagicMock()
+        handler.error = MagicMock()
+        handler.info = MagicMock()
+        handler.mtk.daloader.detect_partition.side_effect = detect
+        handler.mtk.daloader.formatflash.return_value = format_ok
+        return handler
+
+    def test_erases_the_partition_not_sector_zero(self):
+        part = SimpleNamespace(name="cache", sector=4096, sectors=200)
+        handler = self._handler(lambda name, parttype: [True, part])
+        with contextlib.redirect_stdout(io.StringIO()):
+            handler.da_es(["cache"], "lu2", 50)
+        handler.mtk.daloader.formatflash.assert_called_once_with(
+            addr=4096 * 512, length=50 * 512, partitionname="cache", parttype="lu2", display=True)
+
+    def test_count_larger_than_partition_does_not_format(self):
+        part = SimpleNamespace(name="cache", sector=4096, sectors=200)
+        handler = self._handler(lambda name, parttype: [True, part])
+        with contextlib.redirect_stdout(io.StringIO()):
+            handler.da_es(["cache"], "lu2", 201)
+        handler.mtk.daloader.formatflash.assert_not_called()
+        handler.error.assert_called_once()
+
+    def test_unknown_partition_does_not_format(self):
+        handler = self._handler(lambda name, parttype: [False, []])
+        with contextlib.redirect_stdout(io.StringIO()):
+            handler.da_es(["nope"], "lu2", 10)
+        handler.mtk.daloader.formatflash.assert_not_called()
+        handler.error.assert_called_once()
+
+
 class PokeTest(unittest.TestCase):
     def test_poke_from_the_command_line(self):
         for data, expected in (("0x12345678", b"\x78\x56\x34\x12"), ("00ff", b"\x00\xff")):

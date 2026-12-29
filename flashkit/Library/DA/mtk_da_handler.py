@@ -745,31 +745,28 @@ class DaHandler(metaclass=LogBase):
             print(f"Formatted sector {str(pos // 0x200)}")
 
     def da_es(self, partitions: list, parttype: str, sectors: int):
-        if parttype == "user" or parttype is None:
-            i = 0
-            for partition in partitions:
-                i += 1
-                res = self.mtk.daloader.detect_partition(partition, parttype)
-                if res[0]:
-                    rpartition = res[1]
-                    if sectors > rpartition.sectors:
-                        self.error(f"Partition {partition} only has {rpartition.sectors} sectors, " +
-                                   f"you were using {sectors}. Aborting")
-                        continue
-                    self.wipe_sectors(sector=rpartition.sector, sectors=sectors, parttype=parttype)
-                else:
-                    self.error(f"Error: Couldn't detect partition: {partition}\nAvailable partitions:")
-                    for rpartition in res[1]:
-                        self.info(rpartition.name)
-        else:
-            pos = 0
-            for partitionname in partitions:
-                self.mtk.daloader.formatflash(addr=pos,
-                                              length=min(sectors * self.config.pagesize, 0xF000000),
-                                              partitionname=partitionname,
-                                              parttype=parttype,
-                                              display=True)
-                print(f"Formatted sector {str(pos // 0x200)}")
+        for partition in partitions:
+            # Resolve the partition within the given storage area, so a non-user
+            # parttype erases that partition and not sector 0 of the whole area.
+            res = self.mtk.daloader.detect_partition(partition, parttype)
+            if not res[0]:
+                self.error(f"Error: Couldn't detect partition: {partition}\nAvailable partitions:")
+                for rpartition in res[1]:
+                    self.info(rpartition.name)
+                continue
+            rpartition = res[1]
+            if sectors > rpartition.sectors:
+                self.error(f"Partition {partition} only has {rpartition.sectors} sectors, " +
+                           f"you were using {sectors}. Aborting")
+                continue
+            if parttype == "user" or parttype is None:
+                self.wipe_sectors(sector=rpartition.sector, sectors=sectors, parttype=parttype)
+            elif self.mtk.daloader.formatflash(addr=rpartition.sector * self.config.pagesize,
+                                               length=sectors * self.config.pagesize,
+                                               partitionname=partition, parttype=parttype, display=True):
+                print(f"Formatted sector {rpartition.sector} with sector count {sectors}.")
+            else:
+                print(f"Failed to format sector {rpartition.sector} with sector count {sectors}.")
 
     def da_wf(self, filenames: list, parttype: str):
         pos = 0
