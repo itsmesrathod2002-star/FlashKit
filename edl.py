@@ -36,27 +36,31 @@ def build_parser():
     sub = p.add_subparsers(dest="cmd")
 
     g = sub.add_parser("printgpt", help="list partitions of a LUN")
-    g.add_argument("--lun", type=int, default=0)
+    g.add_argument("--lun", type=int, default=0,
+                   help="physical partition / LUN number (default 0)")
 
     r = sub.add_parser("r", help="read a partition by name to a file")
-    r.add_argument("partition")
-    r.add_argument("outfile")
-    r.add_argument("--lun", type=int, default=0)
+    r.add_argument("partition", help="partition name, as shown by printgpt")
+    r.add_argument("outfile", help="destination file for the partition contents")
+    r.add_argument("--lun", type=int, default=0,
+                   help="physical partition / LUN to read from (default 0)")
 
     rl = sub.add_parser("rl", help="raw read sectors to a file")
-    rl.add_argument("lun", type=int)
-    rl.add_argument("start_sector", type=int)
-    rl.add_argument("num_sectors", type=int)
-    rl.add_argument("outfile")
+    rl.add_argument("lun", type=int, help="physical partition / LUN number")
+    rl.add_argument("start_sector", type=int, help="first sector to read")
+    rl.add_argument("num_sectors", type=int, help="number of sectors to read")
+    rl.add_argument("outfile", help="destination file for the sector data")
 
     w = sub.add_parser("w", help="write a file to a partition by name")
-    w.add_argument("partition")
-    w.add_argument("infile")
-    w.add_argument("--lun", type=int, default=0)
+    w.add_argument("partition", help="partition name to write to, as shown by printgpt")
+    w.add_argument("infile", help="source file to flash (must be a multiple of the sector size)")
+    w.add_argument("--lun", type=int, default=0,
+                   help="physical partition / LUN to write to (default 0)")
 
     e = sub.add_parser("e", help="erase a partition by name")
-    e.add_argument("partition")
-    e.add_argument("--lun", type=int, default=0)
+    e.add_argument("partition", help="partition name to erase, as shown by printgpt")
+    e.add_argument("--lun", type=int, default=0,
+                   help="physical partition / LUN the partition is on (default 0)")
 
     sub.add_parser("reset", help="reboot the device")
     return p
