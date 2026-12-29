@@ -177,5 +177,38 @@ class ModernGuiLayoutTest(unittest.TestCase):
         win.close()
 
 
+class BackendCapabilityTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _window(self, family):
+        dh = _make_devhandler()
+        dh.family = family
+        phone_info = {"chipset": "", "bootMode": "", "daInit": False, "cdcInit": False, "cantConnect": False}
+        return mtk_gui.MainWindow(thread=MagicMock(), app=self.app, devhandler=dh,
+                                  phoneInfo=phone_info, is_dark=False)
+
+    def test_qualcomm_disables_mediatek_only_controls(self):
+        win = self._window(mtk_gui.QUALCOMM)
+        win._apply_backend_capabilities()
+        for name in mtk_gui.MainWindow._MTK_ONLY_WIDGETS:
+            self.assertFalse(getattr(win.ui, name).isEnabled(), name)
+        self.assertFalse(win.ui.navButtons[5].isEnabled())  # Keys page off the nav
+        # Partition read/write/erase stay available on Qualcomm.
+        self.assertTrue(win.ui.readpartitionsbtn.isEnabled())
+        self.assertTrue(win.ui.writepartbtn.isEnabled())
+        self.assertTrue(win.ui.erasepartitionsbtn.isEnabled())
+        win.close()
+
+    def test_mediatek_keeps_every_control(self):
+        win = self._window("mediatek")
+        win._apply_backend_capabilities()
+        for name in mtk_gui.MainWindow._MTK_ONLY_WIDGETS:
+            self.assertTrue(getattr(win.ui, name).isEnabled(), name)
+        self.assertTrue(win.ui.navButtons[5].isEnabled())
+        win.close()
+
+
 if __name__ == "__main__":
     unittest.main()

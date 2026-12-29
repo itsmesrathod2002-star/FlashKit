@@ -1258,6 +1258,31 @@ class MainWindow(QMainWindow):
         self.ui.partProgressText.setText(self.tr("Done."))
         self._progress_timer.start()  # a failure reported afterwards keeps the card open
         self.Status = {}
+        self._apply_backend_capabilities()  # don't resurrect unsupported controls
+
+    # Controls with no Qualcomm EDL equivalent (MediaTek-only): full-flash
+    # user-area read/write, RPMB, preloader/boot2, and key/unlock operations.
+    _MTK_ONLY_WIDGETS = (
+        "readpreloaderbtn", "readboot2btn", "readrpmbbtn", "readflashbtn",
+        "writepreloaderbtn", "writeboot2btn", "writerpmbbtn", "writeflashbtn",
+        "erasepreloaderbtn", "eraseboot2btn", "eraserpmbbtn",
+        "generatekeybtn", "unlockbutton", "lockbutton", "copyAllKeysBtn",
+    )
+
+    def _apply_backend_capabilities(self):
+        """Enable only what the connected backend supports. The Qualcomm EDL
+        adapter handles partition read/write/erase and GPT dumps; the MediaTek
+        path does everything. Gate the rest so unsupported controls never look
+        live on a Qualcomm device."""
+        mtk = getattr(self.devhandler, "family", None) != QUALCOMM
+        tip = "" if mtk else self.tr("Not available for Qualcomm EDL devices.")
+        for name in self._MTK_ONLY_WIDGETS:
+            widget = getattr(self.ui, name, None)
+            if widget is not None:
+                widget.setEnabled(mtk)
+                widget.setToolTip(tip)
+        # The Keys page is entirely MediaTek-only; keep it off the nav for Qualcomm.
+        self.ui.navButtons[5].setEnabled(mtk)
 
     def _filter_rows(self, rows: dict, query: str, flash_map=None):
         needle = (query or "").strip().lower()
@@ -1601,6 +1626,7 @@ class MainWindow(QMainWindow):
                     self.getpartitions()
                 for btn in self.ui.navButtons:
                     btn.setEnabled(True)
+                self._apply_backend_capabilities()
                 self.ui.navButtons[1].setChecked(True)
                 self.ui.pageStack.setCurrentIndex(1)
             elif phone_info.get('family') == QUALCOMM and phone_info.get('cantConnect'):
