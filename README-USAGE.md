@@ -430,6 +430,10 @@ For Qualcomm devices in EDL mode, use `edl.py` instead of `mtk.py`. It
 auto-detects the connected device by its USB vendor id (Qualcomm = `05c6`); if a
 MediaTek device is found instead, it points you back at `mtk.py`.
 
+> First time on real hardware? Follow [QUALCOMM-BRINGUP.md](QUALCOMM-BRINGUP.md)
+> — a stage-by-stage validation checklist (detect → Sahara → Firehose → read →
+> write/erase) with a symptom-to-cause troubleshooting table.
+
 Every command needs a **signed Firehose programmer (`.mbn`/`.elf`) for your exact
 device**, passed with `--loader`. FlashKit cannot bypass secure boot — you must
 supply the loader. Common options:
