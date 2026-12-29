@@ -411,344 +411,385 @@ class Main(metaclass=LogBase):
         except Exception:
             directory = "."
         cmd = self.args.cmd
-        if cmd == "devices":
-            filter = self.args.filter
-            print("\n")
-            from flashkit.config.devicedb import supported_devices
-            for device in supported_devices:
-                if filter is not None:
-                    if not filter.lower() in device.lower():
-                        continue
-                info = f"{device}:\n" + "-" * len(device) + "\n"
-                for infodev in supported_devices[device]:
-                    sinfo = supported_devices[device][infodev]
-                    info += f"\t{infodev}: {sinfo}\n"
-                print(info)
-            exit(0)
-        elif cmd == "script":
-            if not os.path.exists(self.args.script):
-                self.error("Couldn't find script: " + self.args.script)
-                self.close()
-                return
-            commands = open(self.args.script, "r").read().splitlines()
-            da_handler = DaHandler(mtk, loglevel)
-            mtk = da_handler.connect(mtk, directory)
-            if mtk is None:
-                return
-            mtk = da_handler.configure_da(mtk)
-            if mtk is not None:
-                for rcmd in commands:
-                    self.args = parser.parse_args(rcmd.split(" "))
-                    ArgHandler(self.args, config)
-                    cmd = self.args.cmd
-                    da_handler.handle_da_cmds(mtk, cmd, self.args)
-                    sys.stdout.flush()
-                    sys.stderr.flush()
-            else:
-                self.close()
-        elif cmd == "multi":
-            # Split the commands in the multi argument
-            commands = self.args.commands.split(';')
-            da_handler = DaHandler(mtk, loglevel)
-            mtk = da_handler.connect(mtk, directory)
-            if mtk is None:
-                self.close()
-                return
-            mtk = da_handler.configure_da(mtk)
-            if mtk is not None:
-                for rcmd in commands:
-                    self.args = parser.parse_args(rcmd.split(" "))
-                    ArgHandler(self.args, config)
-                    cmd = self.args.cmd
-                    da_handler.handle_da_cmds(mtk, cmd, self.args)
-                    sys.stdout.flush()
-                    sys.stderr.flush()
-            else:
-                self.close()
-        elif cmd == "dumpbrom":
-            if mtk.preloader.init():
-                rmtk = mtk.crasher()
-                if rmtk is None:
-                    sys.exit(0)
-                if rmtk.port.cdc.vid != 0xE8D and rmtk.port.cdc.pid != 0x0003:
-                    self.warning("We couldn't enter preloader.")
-                filename = self.args.filename
-                if filename is None:
-                    cpu = ""
-                    if rmtk.config.cpu != "":
-                        cpu = "_" + rmtk.config.cpu
-                    filename = "brom" + cpu + "_" + hex(rmtk.config.hwcode)[2:] + ".bin"
-                plt = PLTools(rmtk, self.__logger.level)
-                plt.run_dump_brom(filename, self.args.ptype)
-                rmtk.port.close()
+        dispatch = {
+            'devices': self._run_devices,
+            'script': self._run_script,
+            'multi': self._run_multi,
+            'dumpbrom': self._run_dumpbrom,
+            'dumppreloader': self._run_dumppreloader,
+            'dumpsram': self._run_dumpsram,
+            'brute': self._run_brute,
+            'crash': self._run_crash,
+            'plstage': self._run_plstage,
+            'peek': self._run_peek,
+            'stage': self._run_stage,
+            'payload': self._run_payload,
+            'gettargetconfig': self._run_gettargetconfig,
+            'logs': self._run_logs,
+            'meta': self._run_meta,
+            'meta2': self._run_meta2,
+        }
+        handler = dispatch.get(cmd)
+        if handler is not None:
+            handler(mtk, config, loglevel, directory, parser)
+        else:
+            self._run_da(mtk, config, loglevel, directory, parser)
+
+    def _run_devices(self, mtk, config, loglevel, directory, parser):
+        filter = self.args.filter
+        print("\n")
+        from flashkit.config.devicedb import supported_devices
+        for device in supported_devices:
+            if filter is not None:
+                if not filter.lower() in device.lower():
+                    continue
+            info = f"{device}:\n" + "-" * len(device) + "\n"
+            for infodev in supported_devices[device]:
+                sinfo = supported_devices[device][infodev]
+                info += f"\t{infodev}: {sinfo}\n"
+            print(info)
+        exit(0)
+
+    def _run_script(self, mtk, config, loglevel, directory, parser):
+        if not os.path.exists(self.args.script):
+            self.error("Couldn't find script: " + self.args.script)
             self.close()
-        elif cmd == "dumppreloader":
-            if mtk.preloader.init():
-                rmtk = mtk.crasher()
-                if rmtk is None:
-                    sys.exit(0)
-                if rmtk.port.cdc.vid != 0xE8D or rmtk.port.cdc.pid != 0x0003:
-                    self.warning("We couldn't enter preloader.")
-                plt = PLTools(rmtk, self.__logger.level)
-                data, filename = plt.run_dump_preloader(self.args.ptype)
-                if self.args.filename is not None:
-                    filename = self.args.filename
-                if filename is None:
-                    filename = "preloader.bin"
-                if data is not None:
-                    if filename == "":
-                        if self.args.filename is not None:
-                            filename = self.args.filename
-                        else:
-                            filename = "preloader.bin"
-                    with open(filename, 'wb') as wf:
-                        wf.write(data)
-                        self.info("Preloader dumped as: " + filename)
-                rmtk.port.close()
+            return
+        commands = open(self.args.script, "r").read().splitlines()
+        da_handler = DaHandler(mtk, loglevel)
+        mtk = da_handler.connect(mtk, directory)
+        if mtk is None:
+            return
+        mtk = da_handler.configure_da(mtk)
+        if mtk is not None:
+            for rcmd in commands:
+                self.args = parser.parse_args(rcmd.split(" "))
+                ArgHandler(self.args, config)
+                cmd = self.args.cmd
+                da_handler.handle_da_cmds(mtk, cmd, self.args)
+                sys.stdout.flush()
+                sys.stderr.flush()
+        else:
             self.close()
-        elif cmd == "dumpsram":
-            if mtk.preloader.init():
-                rmtk = mtk.crasher()
-                if rmtk is None:
-                    sys.exit(0)
-                if rmtk.port.cdc.vid != 0xE8D and rmtk.port.cdc.pid != 0x0003:
-                    self.warning("We couldn't enter preloader.")
-                filename = self.args.filename
-                if filename is None:
-                    cpu = ""
-                    if rmtk.config.cpu != "":
-                        cpu = "_" + rmtk.config.cpu
-                    filename = "sram" + cpu + "_" + hex(rmtk.config.hwcode)[2:] + ".bin"
-                plt = PLTools(rmtk, self.__logger.level)
-                plt.run_dump_brom(filename, self.args.ptype, loader="generic_sram_payload.bin")
-                rmtk.port.close()
+
+    def _run_multi(self, mtk, config, loglevel, directory, parser):
+        # Split the commands in the multi argument
+        commands = self.args.commands.split(';')
+        da_handler = DaHandler(mtk, loglevel)
+        mtk = da_handler.connect(mtk, directory)
+        if mtk is None:
             self.close()
-        elif cmd == "brute":
-            self.info("Kamakiri / DA Bruteforce run")
-            rmtk = Mtk(config=mtk.config, loglevel=self.__logger.level, serialportname=mtk.port.serialportname)
+            return
+        mtk = da_handler.configure_da(mtk)
+        if mtk is not None:
+            for rcmd in commands:
+                self.args = parser.parse_args(rcmd.split(" "))
+                ArgHandler(self.args, config)
+                cmd = self.args.cmd
+                da_handler.handle_da_cmds(mtk, cmd, self.args)
+                sys.stdout.flush()
+                sys.stderr.flush()
+        else:
+            self.close()
+
+    def _run_dumpbrom(self, mtk, config, loglevel, directory, parser):
+        if mtk.preloader.init():
+            rmtk = mtk.crasher()
+            if rmtk is None:
+                sys.exit(0)
+            if rmtk.port.cdc.vid != 0xE8D and rmtk.port.cdc.pid != 0x0003:
+                self.warning("We couldn't enter preloader.")
+            filename = self.args.filename
+            if filename is None:
+                cpu = ""
+                if rmtk.config.cpu != "":
+                    cpu = "_" + rmtk.config.cpu
+                filename = "brom" + cpu + "_" + hex(rmtk.config.hwcode)[2:] + ".bin"
             plt = PLTools(rmtk, self.__logger.level)
-            plt.runbrute(self.args)
-            self.close()
-        elif cmd == "crash":
-            if mtk.preloader.init():
-                mtk = mtk.crasher(mode=getint(self.args.mode))
-            mtk.port.close()
-            self.close()
-        elif cmd == "plstage":
-            if mtk.config.chipconfig.pl_payload_addr is not None:
-                plstageaddr = mtk.config.chipconfig.pl_payload_addr
-            else:
-                plstageaddr = 0x40001000  # 0x40200000  # 0x40001000
-            if self.args.pl is None:
-                plstage = os.path.join(mtk.pathconfig.get_payloads_path(), "pl.bin")
-            else:
-                plstage = self.args.pl
-            if os.path.exists(plstage):
-                with open(plstage, "rb") as rf:
-                    rf.seek(0)
-                    if os.path.basename(plstage) != "pl.bin":
-                        pldata = mtk.patch_preloader_security_da1(rf.read())
+            plt.run_dump_brom(filename, self.args.ptype)
+            rmtk.port.close()
+        self.close()
+
+    def _run_dumppreloader(self, mtk, config, loglevel, directory, parser):
+        if mtk.preloader.init():
+            rmtk = mtk.crasher()
+            if rmtk is None:
+                sys.exit(0)
+            if rmtk.port.cdc.vid != 0xE8D or rmtk.port.cdc.pid != 0x0003:
+                self.warning("We couldn't enter preloader.")
+            plt = PLTools(rmtk, self.__logger.level)
+            data, filename = plt.run_dump_preloader(self.args.ptype)
+            if self.args.filename is not None:
+                filename = self.args.filename
+            if filename is None:
+                filename = "preloader.bin"
+            if data is not None:
+                if filename == "":
+                    if self.args.filename is not None:
+                        filename = self.args.filename
                     else:
-                        pldata = rf.read()
-            if mtk.preloader.init():
-                if mtk.config.target_config["daa"]:
-                    mtk = mtk.bypass_security()
-                    if mtk is None:
-                        self.error("Error on bypassing security, aborting")
+                        filename = "preloader.bin"
+                with open(filename, 'wb') as wf:
+                    wf.write(data)
+                    self.info("Preloader dumped as: " + filename)
+            rmtk.port.close()
+        self.close()
+
+    def _run_dumpsram(self, mtk, config, loglevel, directory, parser):
+        if mtk.preloader.init():
+            rmtk = mtk.crasher()
+            if rmtk is None:
+                sys.exit(0)
+            if rmtk.port.cdc.vid != 0xE8D and rmtk.port.cdc.pid != 0x0003:
+                self.warning("We couldn't enter preloader.")
+            filename = self.args.filename
+            if filename is None:
+                cpu = ""
+                if rmtk.config.cpu != "":
+                    cpu = "_" + rmtk.config.cpu
+                filename = "sram" + cpu + "_" + hex(rmtk.config.hwcode)[2:] + ".bin"
+            plt = PLTools(rmtk, self.__logger.level)
+            plt.run_dump_brom(filename, self.args.ptype, loader="generic_sram_payload.bin")
+            rmtk.port.close()
+        self.close()
+
+    def _run_brute(self, mtk, config, loglevel, directory, parser):
+        self.info("Kamakiri / DA Bruteforce run")
+        rmtk = Mtk(config=mtk.config, loglevel=self.__logger.level, serialportname=mtk.port.serialportname)
+        plt = PLTools(rmtk, self.__logger.level)
+        plt.runbrute(self.args)
+        self.close()
+
+    def _run_crash(self, mtk, config, loglevel, directory, parser):
+        if mtk.preloader.init():
+            mtk = mtk.crasher(mode=getint(self.args.mode))
+        mtk.port.close()
+        self.close()
+
+    def _run_plstage(self, mtk, config, loglevel, directory, parser):
+        if mtk.config.chipconfig.pl_payload_addr is not None:
+            plstageaddr = mtk.config.chipconfig.pl_payload_addr
+        else:
+            plstageaddr = 0x40001000  # 0x40200000  # 0x40001000
+        if self.args.pl is None:
+            plstage = os.path.join(mtk.pathconfig.get_payloads_path(), "pl.bin")
+        else:
+            plstage = self.args.pl
+        if os.path.exists(plstage):
+            with open(plstage, "rb") as rf:
+                rf.seek(0)
+                if os.path.basename(plstage) != "pl.bin":
+                    pldata = mtk.patch_preloader_security_da1(rf.read())
+                else:
+                    pldata = rf.read()
+        if mtk.preloader.init():
+            if mtk.config.target_config["daa"]:
+                mtk = mtk.bypass_security()
+                if mtk is None:
+                    self.error("Error on bypassing security, aborting")
+                    return
+            self.info("Connected to device, loading")
+        else:
+            self.error("Couldn't connect to device, aborting.")
+
+        if mtk.config.is_brom and mtk.config.preloader is None and os.path.basename(plstage) == "pl.bin":
+            self.warning("PL stage needs preloader, please use --preloader option. " +
+                         "Trying to dump preloader from ram.")
+            plt = PLTools(mtk=mtk, loglevel=self.__logger.level)
+            dadata, filename = plt.run_dump_preloader(self.args.ptype)
+            mtk.config.preloader = mtk.patch_preloader_security_da1(dadata)
+
+        if mtk.config.preloader_filename is not None:
+            self.info("Using custom preloader : " + mtk.config.preloader_filename)
+            mtk.preloader.setreg_disablewatchdogtimer(mtk.config.hwcode, mtk.config.hwver)
+            daaddr, dadata = mtk.parse_preloader(mtk.config.preloader_filename)
+            dadata = mtk.config.preloader = mtk.patch_preloader_security_da1(dadata)
+            if mtk.preloader.send_da(daaddr, len(dadata), 0x100, dadata):
+                self.info(f"Sent preloader to {hex(daaddr)}, length {hex(len(dadata))}")
+                if mtk.preloader.jump_da(daaddr):
+                    self.info(f"PL Jumped to daaddr {hex(daaddr)}.")
+                    mtk = Mtk(config=mtk.config, loglevel=self.__logger.level)
+                    if self.args.metamode is not None:
+                        time.sleep(1)
+                        meta = META(mtk, loglevel)
+                        if meta.init(metamode=self.args.metamode, display=False):
+                            self.info(f"Successfully set meta mode : {self.args.metamode}")
+                        mtk.port.close()
+                        self.close()
                         return
-                self.info("Connected to device, loading")
-            else:
-                self.error("Couldn't connect to device, aborting.")
-
-            if mtk.config.is_brom and mtk.config.preloader is None and os.path.basename(plstage) == "pl.bin":
-                self.warning("PL stage needs preloader, please use --preloader option. " +
-                             "Trying to dump preloader from ram.")
-                plt = PLTools(mtk=mtk, loglevel=self.__logger.level)
-                dadata, filename = plt.run_dump_preloader(self.args.ptype)
-                mtk.config.preloader = mtk.patch_preloader_security_da1(dadata)
-
-            if mtk.config.preloader_filename is not None:
-                self.info("Using custom preloader : " + mtk.config.preloader_filename)
-                mtk.preloader.setreg_disablewatchdogtimer(mtk.config.hwcode, mtk.config.hwver)
-                daaddr, dadata = mtk.parse_preloader(mtk.config.preloader_filename)
-                dadata = mtk.config.preloader = mtk.patch_preloader_security_da1(dadata)
-                if mtk.preloader.send_da(daaddr, len(dadata), 0x100, dadata):
-                    self.info(f"Sent preloader to {hex(daaddr)}, length {hex(len(dadata))}")
-                    if mtk.preloader.jump_da(daaddr):
-                        self.info(f"PL Jumped to daaddr {hex(daaddr)}.")
-                        mtk = Mtk(config=mtk.config, loglevel=self.__logger.level)
-                        if self.args.metamode is not None:
-                            time.sleep(1)
-                            meta = META(mtk, loglevel)
-                            if meta.init(metamode=self.args.metamode, display=False):
-                                self.info(f"Successfully set meta mode : {self.args.metamode}")
-                            mtk.port.close()
-                            self.close()
+                    if (self.args.startpartition is not None or self.args.offset is not None or
+                            self.args.length is not None):
+                        time.sleep(1)
+                        res = mtk.preloader.init()
+                        if not res:
+                            self.error("Error on loading preloader")
                             return
-                        if (self.args.startpartition is not None or self.args.offset is not None or
-                                self.args.length is not None):
-                            time.sleep(1)
-                            res = mtk.preloader.init()
-                            if not res:
-                                self.error("Error on loading preloader")
-                                return
-                            else:
-                                self.info("Successfully connected to pl")
                         else:
-                            mtk.port.close()
-                            time.sleep(3)
-                            self.info("Keep pressed power button to boot.")
-                            self.close()
-                            return
+                            self.info("Successfully connected to pl")
+                    else:
+                        mtk.port.close()
+                        time.sleep(3)
+                        self.info("Keep pressed power button to boot.")
+                        self.close()
+                        return
 
-                        if self.args.startpartition is not None:
-                            partition = self.args.startpartition
-                            self.info("Booting to : " + partition)
-                            # mtk.preloader.send_partition_data(partition, mtk.patch_preloader_security(pldata))
-                            status = mtk.preloader.jump_to_partition(partition)  # Do not remove !
+                    if self.args.startpartition is not None:
+                        partition = self.args.startpartition
+                        self.info("Booting to : " + partition)
+                        # mtk.preloader.send_partition_data(partition, mtk.patch_preloader_security(pldata))
+                        status = mtk.preloader.jump_to_partition(partition)  # Do not remove !
 
-                        if self.args.offset is not None and self.args.length is not None:
-                            offset = getint(self.args.offset)
-                            length = getint(self.args.length)
-                            rlen = min(0x200, length)
-                            status = 0
-                            mtk.preloader.get_hw_sw_ver()
-                            if self.args.filename is not None:
-                                with open(self.args.filename, "wb") as wf:
-                                    for pos in range(offset, offset + length, rlen):
-                                        print("Reading pos %08X" % pos)
-                                        res = mtk.preloader.read32(pos, rlen // 4)
-                                        wf.write(b"".join([pack("<I", val) for val in res]))
-                            else:
+                    if self.args.offset is not None and self.args.length is not None:
+                        offset = getint(self.args.offset)
+                        length = getint(self.args.length)
+                        rlen = min(0x200, length)
+                        status = 0
+                        mtk.preloader.get_hw_sw_ver()
+                        if self.args.filename is not None:
+                            with open(self.args.filename, "wb") as wf:
                                 for pos in range(offset, offset + length, rlen):
                                     print("Reading pos %08X" % pos)
                                     res = mtk.preloader.read32(pos, rlen // 4)
-                                    if not res:
-                                        break
-                                    print(hexlify(b"".join([pack("<I", val) for val in res])).decode('utf-8'))
+                                    wf.write(b"".join([pack("<I", val) for val in res]))
+                        else:
+                            for pos in range(offset, offset + length, rlen):
+                                print("Reading pos %08X" % pos)
+                                res = mtk.preloader.read32(pos, rlen // 4)
+                                if not res:
+                                    break
+                                print(hexlify(b"".join([pack("<I", val) for val in res])).decode('utf-8'))
 
-                            # for val in res:
-                            #    print(hex(val))
-                            if status != 0x0:
-                                self.error("Error on jumping to partition: " + self.eh.status(status))
-                            else:
-                                self.info("Jumping to partition ....")
-                            return
-                        mtk.port.close()
-                        sys.exit(0)
-            if mtk.preloader.send_da(plstageaddr, len(pldata), 0x100, pldata):
-                self.info(f"Sent stage2 to {hex(plstageaddr)}, length {hex(len(pldata))}")
-                mtk.preloader.get_hw_sw_ver()
-                if mtk.preloader.jump_da(plstageaddr):
-                    self.info(f"Jumped to stage2 at {hex(plstageaddr)}.")
-                    if os.path.basename(plstage) == "pl.bin":
-                        ack = unpack(">I", mtk.port.usbread(4))[0]
-                        if ack == 0xB1B2B3B4:
-                            self.info("Successfully loaded stage2")
-                            return
-                    else:
-                        self.info("Successfully loaded stage2, dis- and reconnect usb cable")
-                        time.sleep(2)
-                        ack = unpack(">I", mtk.port.usbread(4))[0]
-                        mtk.port.close()
+                        # for val in res:
+                        #    print(hex(val))
+                        if status != 0x0:
+                            self.error("Error on jumping to partition: " + self.eh.status(status))
+                        else:
+                            self.info("Jumping to partition ....")
+                        return
+                    mtk.port.close()
+                    sys.exit(0)
+        if mtk.preloader.send_da(plstageaddr, len(pldata), 0x100, pldata):
+            self.info(f"Sent stage2 to {hex(plstageaddr)}, length {hex(len(pldata))}")
+            mtk.preloader.get_hw_sw_ver()
+            if mtk.preloader.jump_da(plstageaddr):
+                self.info(f"Jumped to stage2 at {hex(plstageaddr)}.")
+                if os.path.basename(plstage) == "pl.bin":
+                    ack = unpack(">I", mtk.port.usbread(4))[0]
+                    if ack == 0xB1B2B3B4:
+                        self.info("Successfully loaded stage2")
                         return
                 else:
-                    self.error("Error on jumping to pl")
+                    self.info("Successfully loaded stage2, dis- and reconnect usb cable")
+                    time.sleep(2)
+                    ack = unpack(">I", mtk.port.usbread(4))[0]
+                    mtk.port.close()
                     return
             else:
-                self.error("Error on sending pl")
+                self.error("Error on jumping to pl")
                 return
-            self.close()
-        elif cmd == "peek":
-            addr = getint(self.args.address)
-            length = getint(self.args.length)
-            preloader = self.args.preloader
-            filename = self.args.filename
-            self.cmd_peek(mtk=mtk, addr=addr, length=length, preloader=preloader, filename=filename)
-            self.close()
-        elif cmd == "stage":
-            filename = self.args.filename
-            stage2addr = self.args.stage2addr
-            if self.args.stage2addr is not None:
-                stage2addr = getint(self.args.stage2addr)
-            stage2file = self.args.stage2
-            verifystage2 = self.args.verifystage2
-
-            self.cmd_stage(mtk=mtk, filename=filename, stage2addr=stage2addr, stage2file=stage2file,
-                           verifystage2=verifystage2)
-            self.close()
-        elif cmd == "payload":
-            payloadfile = self.args.payload
-            self.cmd_payload(mtk=mtk, payloadfile=payloadfile)
-            self.close()
-        elif cmd == "gettargetconfig":
-            if mtk.preloader.init():
-                self.info("Getting target info...")
-                mtk.preloader.get_target_config()
-            mtk.port.close()
-            self.close()
-        elif cmd == "logs":
-            if self.args.filename is None:
-                filename = "log.txt"
-            else:
-                filename = self.args.filename
-            self.cmd_log(mtk=mtk, filename=filename)
-            mtk.port.close()
-            self.close()
-        elif cmd == "meta":
-            meta = META(mtk, loglevel)
-            if self.args.metamode is None:
-                self.error("You need to give a metamode as argument ex: " + metamodes)
-            else:
-                if meta.init(metamode=self.args.metamode, display=True):
-                    self.info(f"Successfully set meta mode : {self.args.metamode}")
-            mtk.port.close()
-            self.close()
-        elif cmd == "meta2":
-            meta = META(mtk, loglevel)
-            if meta.init_wdg(display=True):
-                self.info("Successfully set meta mode :)")
-            mtk.port.close()
-            self.close()
         else:
-            # DA / FLash commands start here
-            da_handler = DaHandler(mtk, loglevel)
-            mtk.offset = 0
-            try:
-                if self.args.offset is not None:
-                    mtk.offset = int(self.args.offset, 16)
-            except Exception:
-                pass
-            mtk.length = 0x400000
-            try:
-                if self.args.length is not None:
-                    mtk.length = int(self.args.length, 16)
-            except Exception:
-                pass
-            mtk.step = 0x1000
-            try:
-                if self.args.step is not None:
-                    mtk.step = int(self.args.step, 16)
-            except Exception:
-                pass
-            try:
-                if self.args.iot is not None:
-                    mtk.config.iot = self.args.iot
-            except Exception:
-                pass
-            mtk = da_handler.connect(mtk, directory)
+            self.error("Error on sending pl")
+            return
+        self.close()
+
+    def _run_peek(self, mtk, config, loglevel, directory, parser):
+        addr = getint(self.args.address)
+        length = getint(self.args.length)
+        preloader = self.args.preloader
+        filename = self.args.filename
+        self.cmd_peek(mtk=mtk, addr=addr, length=length, preloader=preloader, filename=filename)
+        self.close()
+
+    def _run_stage(self, mtk, config, loglevel, directory, parser):
+        filename = self.args.filename
+        stage2addr = self.args.stage2addr
+        if self.args.stage2addr is not None:
+            stage2addr = getint(self.args.stage2addr)
+        stage2file = self.args.stage2
+        verifystage2 = self.args.verifystage2
+
+        self.cmd_stage(mtk=mtk, filename=filename, stage2addr=stage2addr, stage2file=stage2file,
+                       verifystage2=verifystage2)
+        self.close()
+
+    def _run_payload(self, mtk, config, loglevel, directory, parser):
+        payloadfile = self.args.payload
+        self.cmd_payload(mtk=mtk, payloadfile=payloadfile)
+        self.close()
+
+    def _run_gettargetconfig(self, mtk, config, loglevel, directory, parser):
+        if mtk.preloader.init():
+            self.info("Getting target info...")
+            mtk.preloader.get_target_config()
+        mtk.port.close()
+        self.close()
+
+    def _run_logs(self, mtk, config, loglevel, directory, parser):
+        if self.args.filename is None:
+            filename = "log.txt"
+        else:
+            filename = self.args.filename
+        self.cmd_log(mtk=mtk, filename=filename)
+        mtk.port.close()
+        self.close()
+
+    def _run_meta(self, mtk, config, loglevel, directory, parser):
+        meta = META(mtk, loglevel)
+        if self.args.metamode is None:
+            self.error("You need to give a metamode as argument ex: " + metamodes)
+        else:
+            if meta.init(metamode=self.args.metamode, display=True):
+                self.info(f"Successfully set meta mode : {self.args.metamode}")
+        mtk.port.close()
+        self.close()
+
+    def _run_meta2(self, mtk, config, loglevel, directory, parser):
+        meta = META(mtk, loglevel)
+        if meta.init_wdg(display=True):
+            self.info("Successfully set meta mode :)")
+        mtk.port.close()
+        self.close()
+
+    def _run_da(self, mtk, config, loglevel, directory, parser):
+        cmd = self.args.cmd
+        # DA / FLash commands start here
+        da_handler = DaHandler(mtk, loglevel)
+        mtk.offset = 0
+        try:
+            if self.args.offset is not None:
+                mtk.offset = int(self.args.offset, 16)
+        except Exception:
+            pass
+        mtk.length = 0x400000
+        try:
+            if self.args.length is not None:
+                mtk.length = int(self.args.length, 16)
+        except Exception:
+            pass
+        mtk.step = 0x1000
+        try:
+            if self.args.step is not None:
+                mtk.step = int(self.args.step, 16)
+        except Exception:
+            pass
+        try:
+            if self.args.iot is not None:
+                mtk.config.iot = self.args.iot
+        except Exception:
+            pass
+        mtk = da_handler.connect(mtk, directory)
+        if mtk is not None:
+            mtk = da_handler.configure_da(mtk)
             if mtk is not None:
-                mtk = da_handler.configure_da(mtk)
-                if mtk is not None:
-                    self.info("Handling da commands ...")
-                    da_handler.handle_da_cmds(mtk, cmd, self.args)
-                    if len(mtk.config.uartlog)>0:
-                        with open("uartlog.txt","w") as wf:
-                            for line in mtk.config.uartlog:
-                                wf.write(line)
-                        print("Uart Log written to uartlog.txt")
-                    mtk.port.close()
-            self.close()
+                self.info("Handling da commands ...")
+                da_handler.handle_da_cmds(mtk, cmd, self.args)
+                if len(mtk.config.uartlog)>0:
+                    with open("uartlog.txt","w") as wf:
+                        for line in mtk.config.uartlog:
+                            wf.write(line)
+                    print("Uart Log written to uartlog.txt")
+                mtk.port.close()
+        self.close()
 
     def cmd_log(self, mtk, filename):
         if mtk.preloader.init():
