@@ -56,6 +56,13 @@ class EdlUsb:
         """Bulk IN max packet size; the unit Sahara/Firehose read in."""
         return self.cdc.EP_IN.wMaxPacketSize
 
+    def is_present(self) -> bool:
+        """Whether the EDL device is still on the bus (for the presence monitor)."""
+        try:
+            return self.cdc.is_present()
+        except Exception:
+            return False
+
     def close(self):
         self.cdc.close()
         self.connected = False

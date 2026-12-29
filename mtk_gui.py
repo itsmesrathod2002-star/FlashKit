@@ -10,7 +10,7 @@ from binascii import hexlify
 from functools import partial
 from PySide6.QtCore import Qt, Signal, QObject, QSize, QTranslator, QLocale, QLibraryInfo, Slot, QCoreApplication, \
     QSettings, QTimer
-from PySide6.QtGui import QTextOption, QAction
+from PySide6.QtGui import QTextOption, QAction, QActionGroup
 from PySide6.QtWidgets import QMainWindow, QApplication, QWidget, QCheckBox, QVBoxLayout, QHBoxLayout, QLineEdit, \
     QPushButton, QDialog, QListWidgetItem, QLabel, QFileDialog, QButtonGroup, QScrollArea, \
     QMessageBox
@@ -145,17 +145,33 @@ class DeviceHandler(QObject):
         # Choices of the user, they survive a reconnect. Everything else is
         # rebuilt per connection, so no data of the previous phone is reused.
         self.options = {"loader": loader, "preloader": preloader, "preloader_filename": None,
-                        "iot": False, "serialportname": None}
+                        "iot": False, "serialportname": None,
+                        "qc_loader": None, "qc_storage": "ufs"}
         self.cancel_event = threading.Event()
+        # Qualcomm EDL state, set by the connection worker when one is found.
+        self.family = None
+        self.qc_client = None
+        self.qc_adapter = None
         self.reset()
 
     def set_option(self, name, value):
         self.options[name] = value
 
+    @property
+    def active_backend(self):
+        """The backend the GUI panels should drive: the Qualcomm adapter when a
+        Qualcomm device is connected, otherwise the MediaTek DA handler."""
+        if self.family == QUALCOMM and self.qc_adapter is not None:
+            return self.qc_adapter
+        return self.da_handler
+
     def reset(self):
         """Prepare a new connection."""
         self.close_port()
         self.cancel_event = threading.Event()
+        self.family = None
+        self.qc_client = None
+        self.qc_adapter = None
         config = MtkConfig(loglevel=logging.INFO, gui=self.sendToLogSignal, guiprogress=self.sendToProgressSignal,
                            update_status_text=self.update_status_text)
         config.connection_state = self.connectionStateSignal
@@ -177,9 +193,16 @@ class DeviceHandler(QObject):
         self.cancel_event.set()
 
     def is_present(self) -> bool:
+        if self.family == QUALCOMM and self.qc_client is not None:
+            return self.qc_client.usb.is_present()
         return self.da_handler.mtk.port.cdc.is_present()
 
     def close_port(self):
+        if self.qc_client is not None:
+            try:
+                self.qc_client.usb.close()
+            except Exception as err:
+                self.sendToLogSignal.emit(f"Closing the EDL port failed: {err}")
         if self.da_handler is not None:
             try:
                 self.da_handler.mtk.port.close()
@@ -187,10 +210,44 @@ class DeviceHandler(QObject):
                 self.sendToLogSignal.emit(f"Closing the port failed: {err}")
 
 
-QUALCOMM_GUI_HINT = (
-    "Qualcomm EDL device detected (USB 05c6). Flashing Qualcomm devices from the "
-    "GUI is still in progress — for now use the command line:\n"
-    "python edl.py --loader <programmer.elf> printgpt")
+QUALCOMM_NO_LOADER_HINT = (
+    "Qualcomm EDL device detected (USB 05c6). Select a signed Firehose programmer "
+    "for this device under File ▸ \"Select Qualcomm EDL loader…\", then reconnect.")
+
+
+def _connect_qualcomm(thread, devhandler, update):
+    """Bring up a Qualcomm EDL device: upload the Firehose programmer, configure
+    it, read the partition table, and expose the panels' Qualcomm backend."""
+    loader = devhandler.options.get("qc_loader")
+    if not loader or not os.path.exists(loader):
+        update(cantConnect=True, family=QUALCOMM, errorText=QUALCOMM_NO_LOADER_HINT)
+        return
+    from flashkit.qualcomm.client import QualcommClient
+    from flashkit.qualcomm.da_adapter import QualcommDaAdapter
+
+    storage = devhandler.options.get("qc_storage", "ufs")
+    sector_size = 4096 if storage == "ufs" else 512
+    try:
+        client = QualcommClient(loglevel=devhandler.loglevel)
+        devhandler.qc_client = client
+        devhandler.family = QUALCOMM
+        if not client.connect():
+            update(cantConnect=True, family=QUALCOMM,
+                   errorText="Couldn't open the Qualcomm EDL device. Reconnect it in EDL (9008) mode.")
+            return
+        update(cdcInit=True, family=QUALCOMM, chipset="Qualcomm EDL")
+        with open(loader, "rb") as fh:
+            programmer = fh.read()
+        client.setup(programmer, storage=storage, sector_size=sector_size)
+        _, gpt = None, client.read_gpt()
+        devhandler.qc_adapter = QualcommDaAdapter(client, sendlog=thread.sendToLogSignal.emit)
+        update(daInit=True, family=QUALCOMM, chipset="Qualcomm EDL (Firehose)",
+               bootMode="EDL mode", gpt=gpt)
+    except Exception as err:
+        thread.sendToLogSignal.emit(f"Qualcomm connection error: {type(err).__name__}: {err}")
+        devhandler.close_port()
+        update(cantConnect=True, family=QUALCOMM,
+               errorText="Couldn't bring up the Qualcomm device. Check the loader and storage type, then reconnect.")
 
 
 def getDevInfo(thread, parameters):
@@ -211,13 +268,13 @@ def getDevInfo(thread, parameters):
 
     # Vendor auto-detect: a Qualcomm device speaks EDL, not the MediaTek
     # protocol, so running the MediaTek handshake on it would only fail
-    # confusingly. Recognise it and point at the EDL tool.
+    # confusingly. Route it to the EDL backend instead.
     try:
         family = detect_family()
     except Exception:
         family = None
     if family == QUALCOMM:
-        update(cantConnect=True, family=QUALCOMM, errorText=QUALCOMM_GUI_HINT)
+        _connect_qualcomm(thread, devhandler, update)
         return
 
     error = None
@@ -379,6 +436,21 @@ class MainWindow(QMainWindow):
         self.dark_mode_action.triggered.connect(self.toggle_dark_mode)
         self.ui.menuView.addAction(self.dark_mode_action)
 
+        # Qualcomm EDL: pick the signed Firehose programmer and storage type.
+        self.ui.menuFile.addSeparator()
+        self.qc_loader_action = QAction("Select Qualcomm EDL loader…", self)
+        self.qc_loader_action.triggered.connect(self.selectQualcommLoader)
+        self.ui.menuFile.addAction(self.qc_loader_action)
+        qc_storage_menu = self.ui.menuFile.addMenu("Qualcomm storage")
+        qc_group = QActionGroup(self)
+        qc_group.setExclusive(True)
+        for storage in ("ufs", "emmc", "nvme", "spinor", "sata"):
+            act = QAction(storage, self, checkable=True)
+            act.setChecked(storage == "ufs")  # the DeviceHandler default
+            act.triggered.connect(lambda _checked=False, s=storage: self._set_qc_storage(s))
+            qc_group.addAction(act)
+            qc_storage_menu.addAction(act)
+
         self.ui.themeToggleBtn.setChecked(is_dark)
         self.ui.themeToggleBtn.setText("Light Mode" if is_dark else "Dark Mode")
         self.ui.themeToggleBtn.toggled.connect(self.toggle_dark_mode)
@@ -537,6 +609,20 @@ class MainWindow(QMainWindow):
     def _reject_file(self, title, text):
         self.sendToLog(f"Error: {title} {text}")
         QMessageBox.warning(self, title, text)
+
+    def selectQualcommLoader(self):
+        """Pick the signed Firehose programmer used to bring up a Qualcomm EDL device."""
+        fname = self.fdialog.open("prog_firehose.elf")
+        if not fname or not os.path.exists(fname):
+            return
+        self.devhandler.set_option("qc_loader", fname)
+        self.sendToLog(f"Qualcomm EDL loader set: {os.path.basename(fname)}")
+        self._use_new_options("Qualcomm loader")
+
+    def _set_qc_storage(self, storage):
+        self.devhandler.set_option("qc_storage", storage)
+        self.sendToLog(f"Qualcomm storage type set to {storage}")
+        self._use_new_options("Qualcomm storage")
 
     def selectDaLoader(self):
         fname = self.fdialog.open("MTKAllInOneDA.bin")
@@ -1035,14 +1121,15 @@ class MainWindow(QMainWindow):
         """After a reconnect, the already connected pages only need the new device."""
         if tool is None:
             return False
-        tool.da_handler = self.devhandler.da_handler
-        tool.mtkClass = self.devhandler.da_handler.mtk
+        backend = self.devhandler.active_backend
+        tool.da_handler = backend
+        tool.mtkClass = backend.mtk
         return True
 
     def initread(self):
         if self._rebind_tool(self.readflash):
             return
-        self.readflash = ReadFlashWindow(self.ui, self, self.devhandler.da_handler, self.sendToLog)
+        self.readflash = ReadFlashWindow(self.ui, self, self.devhandler.active_backend, self.sendToLog)
         self.readflash.enableButtonsSignal.connect(self.enablebuttons)
         self.readflash.disableButtonsSignal.connect(self.disablebuttons)
         self.ui.readpartitionsbtn.clicked.connect(self.readflash.dumpPartition)
@@ -1055,7 +1142,7 @@ class MainWindow(QMainWindow):
     def initkeys(self):
         if self._rebind_tool(self.genkeys):
             return
-        self.genkeys = generateKeysMenu(self.ui, self, self.devhandler.da_handler, self.sendToLog)
+        self.genkeys = generateKeysMenu(self.ui, self, self.devhandler.active_backend, self.sendToLog)
         self.ui.generatekeybtn.clicked.connect(self.genkeys.generateKeys)
         self.genkeys.enableButtonsSignal.connect(self.enablebuttons)
         self.genkeys.disableButtonsSignal.connect(self.disablebuttons)
@@ -1063,7 +1150,7 @@ class MainWindow(QMainWindow):
     def initunlock(self):
         if self._rebind_tool(self.unlock):
             return
-        self.unlock = UnlockMenu(self.ui, self, self.devhandler.da_handler, self.sendToLog)
+        self.unlock = UnlockMenu(self.ui, self, self.devhandler.active_backend, self.sendToLog)
         self.ui.unlockbutton.clicked.connect(lambda: self._change_lock("unlock"))
         self.ui.lockbutton.clicked.connect(lambda: self._change_lock("lock"))
         self.unlock.enableButtonsSignal.connect(self.enablebuttons)
@@ -1072,7 +1159,7 @@ class MainWindow(QMainWindow):
     def initerase(self):
         if self._rebind_tool(self.eraseflash):
             return
-        self.eraseflash = EraseFlashWindow(self.ui, self, self.devhandler.da_handler, self.sendToLog)
+        self.eraseflash = EraseFlashWindow(self.ui, self, self.devhandler.active_backend, self.sendToLog)
         self.eraseflash.enableButtonsSignal.connect(self.enablebuttons)
         self.eraseflash.disableButtonsSignal.connect(self.disablebuttons)
         self.ui.eraseselectallpartitionscheckbox.clicked.connect(self.eraseflash.selectAll)
@@ -1084,7 +1171,7 @@ class MainWindow(QMainWindow):
     def initwrite(self):
         if self._rebind_tool(self.writeflash):
             return
-        self.writeflash = WriteFlashWindow(self.ui, self, self.devhandler.da_handler, self.sendToLog)
+        self.writeflash = WriteFlashWindow(self.ui, self, self.devhandler.active_backend, self.sendToLog)
         self.writeflash.enableButtonsSignal.connect(self.enablebuttons)
         self.writeflash.disableButtonsSignal.connect(self.disablebuttons)
         self.ui.writeselectfromdir.clicked.connect(self.writeflash.selectFiles)
@@ -1505,16 +1592,16 @@ class MainWindow(QMainWindow):
                     btn.setEnabled(True)
                 self.ui.navButtons[1].setChecked(True)
                 self.ui.pageStack.setCurrentIndex(1)
-            elif phone_info.get('family') == QUALCOMM:
+            elif phone_info.get('family') == QUALCOMM and phone_info.get('cantConnect'):
                 self.ui.steps.set_step(min(self.ui.steps.current, 3), failed=True)
                 self.ui.phoneInfoTextbox.setText(
                     QCoreApplication.translate("main", "Qualcomm EDL device detected")
                 )
                 self.ui.phoneDebugInfoTextbox.setText(
-                    phone_info.get('errorText') or QUALCOMM_GUI_HINT
+                    phone_info.get('errorText') or QUALCOMM_NO_LOADER_HINT
                 )
                 self.ui.retryBtn.setVisible(True)
-                self._set_status_state("error", "Qualcomm EDL (use edl.py)")
+                self._set_status_state("error", "Qualcomm EDL")
             elif phone_info.get('cantConnect'):
                 self.ui.steps.set_step(min(self.ui.steps.current, 3), failed=True)
                 self.ui.phoneInfoTextbox.setText(
